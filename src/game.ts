@@ -47,7 +47,7 @@ export interface LevelDef {
 export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle";
 
 /** Boss attacks: one at a time, each with a warning first. */
-type AttackKind = "volley" | "fan" | "ring" | "spiral" | "missiles" | "mines" | "grid" | "sweep" | "charge" | "punch" | "hatch" | "hide";
+type AttackKind = "volley" | "fan" | "ring" | "spiral" | "missiles" | "mines" | "grid" | "sweep" | "charge" | "punch" | "hatch" | "hide" | "broadside";
 const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> = {
   volley: { name: "AIMED VOLLEYS", warn: 0.7, time: 2.6 },
   fan: { name: "SWEEPING FANS", warn: 0.7, time: 2.8 },
@@ -61,39 +61,42 @@ const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> 
   punch: { name: "PUNCHES - WATCH THE FRONT FEET", warn: 0.8, time: 2.6 },
   hatch: { name: "BABY TURTLES!", warn: 0.7, time: 2.4 },
   hide: { name: "IN ITS SHELL - INVINCIBLE, SAVE YOUR SHOTS", warn: 0.6, time: 3.2 },
+  broadside: { name: "BROADSIDE - GET OUT FROM UNDER IT", warn: 0.6, time: 3.4 },
 };
 
 /** A boss: a frame and three sections opened in order (a section can be one or two parts), each with its own attacks. */
 interface SectionDef { name: string; at: [number, number][]; r: number; hp: number; color: number; shape: (r: number) => THREE.Vector3[][]; attacks: AttackKind[] }
-interface BossDef { name: string; color: number; w: number; h: number; outline: () => THREE.Vector3[][]; sections: SectionDef[] }
+interface BossDef { name: string; color: number; w: number; h: number; outline: () => THREE.Vector3[][]; sections: SectionDef[];
+  /** How to beat it, said when it arrives. */
+  tip: string }
 const vv = (pts: number[][]) => pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
 const BOSS_DEFS: Record<BossKind, BossDef> = {
   fortress: {
-    name: "FORTRESS", color: 0x8899ff, w: 290, h: 230,
+    name: "FORTRESS", color: 0x8899ff, w: 290, h: 230, tip: "ARMOUR TURNS ROUND EACH PART - SHOOT THROUGH THE GAP",
     outline: () => [polygon(6, 300, 0), polygon(6, 215, 0), vv([[-300, 0], [-215, 0]]), vv([[215, 0], [300, 0]])],
     sections: [
-      { name: "GUN DECK", at: [[0, -150]], r: 92, hp: 140, color: 0xffcc33, attacks: ["volley", "fan"],
+      { name: "GUN DECK", at: [[0, -150]], r: 92, hp: 100, color: 0xffcc33, attacks: ["volley", "fan"],
         shape: (r) => [vv([[-r * 1.4, r * 0.5], [r * 1.4, r * 0.5], [r * 1.1, -r * 0.6], [-r * 1.1, -r * 0.6]]), ...[-0.8, 0, 0.8].map((x) => vv([[x * r, -r * 0.6], [x * r, -r * 1.1]])), circle(r * 0.32, 20)] },
-      { name: "GENERATORS", at: [[-190, 10], [190, 10]], r: 62, hp: 160, color: 0x66ff88, attacks: ["missiles", "ring", "volley"],
+      { name: "GENERATORS", at: [[-190, 10], [190, 10]], r: 62, hp: 115, color: 0x66ff88, attacks: ["missiles", "ring", "volley"],
         shape: (r) => [circle(r, 32), star(6, r * 0.75, 0.45), circle(r * 0.3, 16)] },
-      { name: "CORE", at: [[0, 60]], r: 84, hp: 240, color: 0xff3355, attacks: ["grid", "spiral", "missiles"],
+      { name: "CORE", at: [[0, 60]], r: 84, hp: 170, color: 0xff3355, attacks: ["grid", "spiral", "missiles"],
         shape: (r) => [polygon(6, r), polygon(6, r * 0.62), circle(r * 0.28, 20)] },
     ],
   },
   dreadnought: {
-    name: "DREADNOUGHT", color: 0xff66cc, w: 200, h: 260,
+    name: "DREADNOUGHT", color: 0xff66cc, w: 200, h: 260, tip: "IT MAKES PASSES - HIT IT WHILE IT CROSSES",
     outline: () => [vv([[0, -280], [150, -130], [195, 110], [95, 250], [-95, 250], [-195, 110], [-150, -130]]), vv([[0, -280], [0, 250]])],
     sections: [
-      { name: "BOW GUNS", at: [[0, -175]], r: 80, hp: 140, color: 0xffaa33, attacks: ["fan", "mines"],
+      { name: "BOW GUNS", at: [[0, -175]], r: 80, hp: 115, color: 0xffaa33, attacks: ["broadside", "mines"],
         shape: (r) => [vv([[0, -r * 1.2], [r, -r * 0.2], [r * 0.8, r * 0.7], [-r * 0.8, r * 0.7], [-r, -r * 0.2]]), vv([[-r * 0.4, -r * 0.3], [-r * 0.4, -r * 1.3]]), vv([[r * 0.4, -r * 0.3], [r * 0.4, -r * 1.3]])] },
-      { name: "BROADSIDES", at: [[-165, 20], [165, 20]], r: 62, hp: 170, color: 0x33ccff, attacks: ["sweep", "volley", "mines"],
+      { name: "BROADSIDES", at: [[-165, 20], [165, 20]], r: 62, hp: 135, color: 0x33ccff, attacks: ["broadside", "sweep", "mines"],
         shape: (r) => [polygon(4, r, 0), circle(r * 0.55, 20), vv([[-r, 0], [r, 0]])] },
-      { name: "REACTOR", at: [[0, 150]], r: 82, hp: 240, color: 0xff3355, attacks: ["charge", "missiles", "spiral", "sweep"],
+      { name: "REACTOR", at: [[0, 150]], r: 82, hp: 190, color: 0xff3355, attacks: ["broadside", "charge", "missiles", "sweep"],
         shape: (r) => [circle(r, 40), polygon(3, r * 0.8), polygon(3, r * 0.8, -Math.PI / 2), circle(r * 0.25, 16)] },
     ],
   },
   warden: {
-    name: "WARDEN", color: 0x55ffdd, w: 280, h: 250,
+    name: "WARDEN", color: 0x55ffdd, w: 280, h: 250, tip: "ITS RING SPINS - TRACK THE PARTS, WAIT FOR THE EYE TO OPEN",
     outline: () => [circle(280, 64), circle(205, 56), ...[0, 1, 2, 3, 4, 5].map((k) => { const a = (k / 6) * Math.PI * 2; return vv([[Math.cos(a) * 205, Math.sin(a) * 205], [Math.cos(a) * 280, Math.sin(a) * 280]]); })],
     sections: [
       { name: "PYLONS", at: [[-235, -60], [235, -60]], r: 58, hp: 150, color: 0xaa77ff, attacks: ["ring", "mines"],
@@ -105,16 +108,16 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
     ],
   },
   turtle: {
-    name: "GIANT TURTLE", color: 0xff5fa8, w: 230, h: 260,
+    name: "GIANT TURTLE", color: 0xff5fa8, w: 230, h: 260, tip: "DODGE THE FISTS, SWEEP UP THE BABIES",
     outline: () => [
       circle(230, 72),
       ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; return vv([[Math.cos(a) * 60, Math.sin(a) * 60], [Math.cos(a) * 230, Math.sin(a) * 230]]); }),
       vv([[-48, 222], [0, 305], [48, 222]]),
     ],
     sections: [
-      { name: "BACK FEET", at: [[-205, 165], [205, 165]], r: 46, hp: 150, color: 0xa070ff, attacks: ["hatch", "punch", "hide", "volley"],
+      { name: "BACK FEET", at: [[-290, 150], [290, 150]], r: 46, hp: 150, color: 0xa070ff, attacks: ["hatch", "punch", "hide", "volley"],
         shape: (r) => [circle(r * 0.78, 24), circle(r * 0.36, 14)] },
-      { name: "FRONT FEET", at: [[-205, -165], [205, -165]], r: 50, hp: 170, color: 0x33d6e0, attacks: ["punch", "hatch", "hide", "fan", "punch"],
+      { name: "FRONT FEET", at: [[-185, -175], [185, -175]], r: 50, hp: 170, color: 0x33d6e0, attacks: ["punch", "hatch", "hide", "fan", "punch"],
         shape: (r) => [circle(r * 0.8, 24), circle(r * 0.4, 14)] },
       { name: "SHELL", at: [[0, 0]], r: 70, hp: 260, color: 0xff4f9a, attacks: ["hatch", "spiral", "hide", "ring", "hatch"],
         shape: (r) => [circle(r * 0.6, 28), star(8, r * 0.95, 0.5)] },
@@ -180,6 +183,42 @@ export const LEVELS: LevelDef[] = [
     moves: { drone: "spiral", fighter: "loop", burster: "orbit", blinker: "strafe" }, formation: "v" },
 ];
 
+// --- The daily challenge: a new level every day, the same for everyone (made from the UTC date) ---
+const DAILY_THEMES: Theme[] = ["Clockwork", "Circuit", "Synthwave", "Crystal", "Space", "City", "Ocean", "Desert", "Storm", "Reactor"];
+const DAILY_MUSIC: MusicStyle[] = ["House", "Chiptune", "Synthwave", "Deep", "Electro", "Crystal", "Space", "Wobble", "Bounce", "Breakbeat", "Trance", "Eurodance", "Techno", "FutureBass", "Rave", "Garage"];
+const DAILY_KINDS: EnemyKind[] = ["drone", "fighter", "burster", "splitter", "blinker", "rock", "prism", "comet", "gunship", "jelly", "worm", "zapper", "orbiter"];
+const FLY_MOVES: Move[] = ["default", "zigzag", "dive", "loop", "spiral", "stagger", "sweep"];
+const HOVER_MOVES: Move[] = ["default", "orbit", "strafe"];
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+/** Today's daily level (or another day's): world, music, enemies and their order, flight patterns, drone
+ *  formation, tunnels, mini-bosses and how hard (1-5 stars) all come from the date, so every day differs
+ *  and everyone gets the same one on the same day. */
+export function dailyLevel(date = new Date()): LevelDef & { stars: number } {
+  const y = date.getUTCFullYear(), mo = date.getUTCMonth(), d = date.getUTCDate();
+  const seed = y * 10000 + (mo + 1) * 100 + d;
+  const r = new Rng(seed * 2654435761);
+  // Difficulty: mostly middling, now and then very easy or very hard.
+  const stars = r.pick([1, 2, 2, 3, 3, 3, 4, 4, 5]);
+  const theme = r.pick(DAILY_THEMES), music = r.pick(DAILY_MUSIC);
+  // Six tiers of enemies in a shuffled order (the giant cog not first), the first tier two kinds.
+  const kinds = [...DAILY_KINDS];
+  for (let i = kinds.length - 1; i > 0; i--) { const j = r.int(0, i); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+  const tiers: EnemyKind[][] = [[kinds[0], kinds[1]], [kinds[2]], [kinds[3]], [kinds[4], "cog"], [kinds[5]], [kinds[6], kinds[7]]];
+  const moves: Partial<Record<EnemyKind, Move>> = {};
+  for (const k of ["drone", "fighter"] as EnemyKind[]) moves[k] = r.pick(FLY_MOVES);
+  for (const k of ["burster", "splitter", "prism", "blinker", "orbiter"] as EnemyKind[]) if (r.chance(0.5)) moves[k] = r.pick(HOVER_MOVES);
+  const bossKinds: BossKind[] = ["fortress", "dreadnought", "warden", "turtle"];
+  const bosses = [4600, 8200, 14800].slice(0, stars >= 2 ? 3 : 2).map((at) => ({ at, kind: r.pick(bossKinds) }));
+  const simple = [0.75, 0.6, 0.45, 0.3].map((s) => clamp(s - 0.1 * (stars - 1) + r.range(-0.05, 0.05), 0.02, 0.9));
+  return {
+    id: `daily-${seed}`, name: `${MONTHS[mo]} ${d}  ${"★".repeat(stars)}${"☆".repeat(5 - stars)}  ${theme.toUpperCase()}`, group: "DAILY CHALLENGE",
+    theme, music, seed: seed % 100000, speed: 21 + stars, finish: 14000 + 500 * stars, startDifficulty: 0.05 + 0.13 * (stars - 1),
+    tiers, tunnels: TUNNELS(simple), bosses, moves, formation: r.pick(["column", "v", "wall", "pincer"] as Formation[]), stars,
+  };
+}
+LEVELS.push(dailyLevel());
+
 const hitMats = new Map<number, LineMaterial>();
 function hitMat(c: number) {
   let m = hitMats.get(c);
@@ -210,11 +249,19 @@ interface BossAttack { kind: AttackKind; phase: "warn" | "fire"; t: number; step
 interface Beam { obj: THREE.Group; glow: THREE.Mesh; core: THREE.Mesh; x: number; y: number; ang: number; len: number; half: number; warn: boolean; life: number; follow: boolean; ox: number; oy: number }
 interface BossPart { kind: "turret" | "engine" | "generator" | "core"; label: string; ox: number; oy: number; r: number; hp: number; maxHp: number; stage: number; obj: THREE.Group; mat: LineMaterial; shieldMat: LineMaterial; shield: THREE.Object3D; alive: boolean; fireT: number;
   /** Punching feet (turtle): where the foot rests, its arm, and the punch under way (time, direction, reach). */
-  bx?: number; by?: number; arm?: THREE.Object3D; punchT?: number; pdx?: number; pdy?: number; reach?: number }
+  bx?: number; by?: number; arm?: THREE.Object3D; punchT?: number; pdx?: number; pdy?: number; reach?: number;
+  /** The yellow target marker on open parts; fortress armour (its gap's angle); damage waiting to pop up. */
+  reticle?: THREE.Object3D; armor?: THREE.Object3D; armorA?: number; acc?: number; popT?: number;
+  /** Where it sits in the boss (before the boss tilts); ox / oy are the tilted offsets that hits use. */
+  lx?: number; ly?: number }
 interface Boss { kind: BossKind; name: string; x: number; y: number; sx: number; age: number; parts: BossPart[]; stage: number; frame: THREE.Group; frameMat: LineMaterial; rng: Rng; spiral: number; leaving: boolean;
   attack: BossAttack | null; attackIndex: number; nextAttack: number; charge: { t: number; x0: number; tx: number; ty: number } | null; beams: Beam[];
   /** Turtle: how far head and feet are pulled in (0..1), whether it is hidden in its shell (invincible), its head. */
-  tuck: number; hidden: boolean; head: THREE.Object3D | null }
+  tuck: number; hidden: boolean; head: THREE.Object3D | null;
+  /** Dreadnought passes (time into the pass, direction); Warden ring spin; boss-owned materials. */
+  passT: number; passDir: number; spin: number; mats: LineMaterial[];
+  /** Smooth motion: velocity (a spring follows the target) and how far it banks. */
+  vx: number; vy: number; bank: number }
 interface Spark { pos: THREE.Vector3; vel: THREE.Vector3; life: number; max: number; color: THREE.Color }
 interface Ring { obj: LineSegments2; mat: LineMaterial; life: number; max: number; scale: number }
 
@@ -285,6 +332,9 @@ export class Game {
   done = false; over = false; message = ""; messageT = 0;
   bigFight = 0;
   fireRate = 1; damage = 1;
+  /** A weekly streak bonus on this run: coins and shop prices multiplied; the damage, fire rate and weapon
+   *  level it added (left out when enemies size themselves up to the ship, so the bonus really helps). */
+  coinMul = 1; priceMul = 1; bonusDmg = 1; bonusRate = 1; bonusLvl = 0;
   /** The loadout in use: primaries (fire together), secondary and its cooldown, add-ons, hull. */
   primaries: PrimaryKind[] = ["pulse"];
   secondary: SecondaryKind | null = null;
@@ -989,7 +1039,7 @@ export class Game {
     }
     const d = this.difficulty;
     const tough = this.toughness;
-    const fireScale = (this.level.gentle?.fire ?? 1) * Math.max(0.45, 1 - 0.35 * d) * (1 + 0.8 * this.ease) / (1 + 0.12 * (tough - 1));
+    const fireScale = (this.level.gentle?.fire ?? 1) * Math.max(0.45, 1 - 0.35 * d) * (1 + 0.8 * this.ease) / (1 + 0.08 * (tough - 1));
     // Tougher the further you get: with the difficulty, plus 25% more health per minute flown, and more
     // as your ship gets stronger (fire a little faster too). Rocks stay easier.
     if (kind !== "rock") hp *= (1 + 0.8 * d) * (1 + 0.25 * this.minutesIn) * (1 - 0.25 * this.ease) * tough;
@@ -1177,15 +1227,51 @@ export class Game {
     else if (mult >= 1.25) this.say(`${who}: WEAK TO ${DAMAGE_NAME[w].toUpperCase()}`, 2);
   }
 
-  /** How strong the ship has become (weapon level, fire rate, damage, everything bought this run): enemies
-   *  and mini-bosses toughen up to match, so upgrades help without making the run easy. */
-  private get toughness() {
-    if (this.demo || this.level.gentle) return 1;
-    const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
-    const ups = sum(this.mods) + sum(this.bought) + Math.max(0, this.owned.size - 1);
-    const power = this.damage * this.fireRate * (1 + 0.3 * (this.weapon - 1)) * (1 + 0.06 * ups);
-    return clamp(power ** 0.55, 1, 3.5);
+  /** The damage per second the ship can put out right now: the weapons switched on with all their
+   *  upgrades, weapon level, faster fire and damage bonuses. Area weapons (chain jumps, lava, shockwaves,
+   *  pierce) count the extra targets they usually reach, unless `single` (one big target: a mini-boss). */
+  firepower(single = false): number {
+    const lvl = Math.max(1, this.weapon - this.bonusLvl), rate = this.fireRate / this.bonusRate, dmg = this.damage / this.bonusDmg, m = (o: string, id: string) => this.mod(o, id);
+    const d = dmg * (this.primaries.length > 1 ? DUAL_FACTOR : 1);
+    let dps = 0;
+    for (const p of this.primaries) {
+      if (p === "pulse") {
+        const guns = Math.min(8, lvl + m("pulse", "guns")), every = 0.09 / (rate * 1.15 ** m("pulse", "rate"));
+        dps += ((guns * d * (1 + 0.2 * m("pulse", "dmg"))) / every) * 0.6 * (single ? 1 : 1 + 0.5 * m("pulse", "pierce"));  // 0.6: not every shot hits
+      } else if (p === "laser") {
+        dps += (8 + 3.2 * (lvl - 1)) * (1 + 0.2 * m("laser", "dmg")) * rate * d * (single ? 1 : 1 + 0.6 * m("laser", "pierce"));
+      } else {
+        const hits = single ? 1 : 1 + (lvl <= 1 ? 1 : lvl <= 3 ? 2 : 3) + m("chain", "jump"), keep = 0.75 + 0.08 * m("chain", "falloff");
+        let sum = 0; for (let j = 0; j < hits; j++) sum += keep ** j;
+        dps += ((3.4 * (1 + 0.2 * m("chain", "dmg")) * d * sum) / (0.36 / (rate * 1.15 ** m("chain", "rate")))) * (single ? 1 : 0.75 + 0.08 * m("chain", "reach"));
+      }
+    }
+    const s = this.secondary;
+    if (s === "lava") {
+      const hit = (8 + 4 * lvl) * 2.5 * (1 + 0.25 * m("lava", "dmg")) * dmg * (1 + 2 * m("lava", "balls") * (single ? 0.3 : 1));
+      const pool = (8 + 3 * lvl) * (1 + 0.25 * m("lava", "dmg")) * dmg * 2 * (1 + 0.5 * m("lava", "pool"));
+      dps += ((hit + pool) * (single ? 1 : 2.2 * (1 + 0.2 * m("lava", "radius")))) / this.cooldown("lava");
+    } else if (s === "shock") {
+      dps += ((9 + 4 * lvl) * 2.5 * (1 + 0.25 * m("shock", "dmg")) * dmg * 0.6 * (single ? 1 : 2.5 * (1 + 0.2 * m("shock", "range")) * (1 + 0.4 * m("shock", "arc")))) / this.cooldown("shock");
+    }
+    if (this.has("missiles")) {
+      const n = Math.min(9, lvl + m("missiles", "count"));
+      dps += (n * 3.5 * dmg * (1 + 0.25 * m("missiles", "dmg")) * (single ? 1 : 1 + 0.5 * m("missiles", "blast"))) / ((MISSILE_EVERY * 0.85 ** m("missiles", "reload")) / rate);
+    }
+    if (this.has("wingman")) dps += ((0.6 * dmg * (1 + 0.3 * m("wingman", "dmg"))) / (0.2 / (rate * 1.2 ** m("wingman", "rate")))) * 0.6 * (1 + m("wingman", "twin"));
+    return dps;
   }
+
+  /** How strong the ship has become compared with how every run starts (one pulse gun): enemies and
+   *  mini-bosses toughen up to match, so upgrades still help - a fully built ship clears waves a good
+   *  deal faster than at the start - but never turn the run into a walkover. Mini-bosses are measured
+   *  against single-target damage, so area weapons don't make them tankier. */
+  private toughFor(single: boolean) {
+    if (this.demo || this.level.gentle) return 1;
+    const base = (1 / 0.09) * 0.6;  // the starting pulse gun
+    return clamp((this.firepower(single) / base) ** 0.65, 1, 40);
+  }
+  private get toughness() { return this.toughFor(false); }
 
   private kill(e: Enemy, scored: boolean) {
     if (this.done || this.over) scored = false;  // the run is over: nothing counts now
@@ -1228,7 +1314,7 @@ export class Game {
     const frameMat = lineMaterial(def.color, 3, 1.4);
     const parts: BossPart[] = [];
     const d = this.difficulty;
-    const hpScale = (this.demo ? 0.25 : 1.6) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * (this.level.gentle ? 0.5 : 1) * this.toughness ** 0.8;
+    const hpScale = (this.demo ? 0.25 : 1.6) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * (this.level.gentle ? 0.5 : 1) * this.toughFor(true) ** 0.9;
     def.sections.forEach((sec, stage) => {
       for (const [ox, oy] of sec.at) {
         const mat = lineMaterial(sec.color, 3.5, 2.4);
@@ -1258,10 +1344,24 @@ export class Game {
     }
     this.root.add(frame);
     this.boss = { kind, name: def.name, x: 0, y: HALF_H + 380, sx: 0, age: 0, parts, stage: 0, frame, frameMat, rng, spiral: 0, leaving: false,
-      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null };
+      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0 };
     this.boss.head = head;
+    // Target markers on every part (shown on the open ones), and the fortress's turning armour.
+    const retMat = lineMaterial(0xffee55, 2.5, 1.8), armMat = lineMaterial(0x99aaff, 5, 1.6);
+    this.boss.mats.push(retMat, armMat);
+    for (const p of parts) {
+      p.bx = p.ox; p.by = p.oy; p.lx = p.ox; p.ly = p.oy;
+      const R = p.r + 26, br: THREE.Vector3[][] = [];
+      for (let q = 0; q < 4; q++) { const a = (q * Math.PI) / 2 + Math.PI / 4; br.push(vv([-0.32, 0, 0.32].map((d) => [Math.cos(a + d) * R, Math.sin(a + d) * R]))); }
+      p.reticle = polylines(br, false, retMat); p.reticle.visible = false; p.obj.add(p.reticle);
+      if (kind === "fortress") {
+        const gh = 0.6, arc = vv(Array.from({ length: 33 }, (_, i) => { const a = gh + (i / 32) * (Math.PI * 2 - 2 * gh); return [Math.cos(a) * (p.r + 10), Math.sin(a) * (p.r + 10)]; }));
+        p.armor = polylines([arc], false, armMat); p.armorA = -Math.PI / 2 + rng.range(-1, 1); p.armor.visible = false; p.obj.add(p.armor);
+      }
+    }
+    if (kind === "dreadnought") { this.boss.passDir = rng.chance(0.5) ? 1 : -1; this.boss.x = -this.boss.passDir * (HALF_W + 420); this.boss.y = HALF_H - 250; }
     this.refreshShields();
-    this.say(`BOSS: ${def.name}  -  ${def.sections[0].name} FIRST`, 3);
+    this.say(`BOSS: ${def.name}  -  ${def.tip}`, 3.5);
     sfx("warning", 0, 1);
   }
 
@@ -1269,6 +1369,8 @@ export class Game {
     const b = this.boss!;
     for (const p of b.parts) {
       p.shield.visible = p.alive && (p.stage > b.stage || b.hidden);
+      if (p.reticle) p.reticle.visible = p.alive && p.stage === b.stage && !b.hidden;
+      if (p.armor) p.armor.visible = p.alive && p.stage === b.stage;
       p.mat.opacity = p.stage > b.stage ? 0.3 : 1;
       p.mat.transparent = p.stage > b.stage;
       p.mat.needsUpdate = true;
@@ -1287,15 +1389,29 @@ export class Game {
     const b = this.boss!;
     const show = !quiet || this.quietHitT <= 0;
     if (show && quiet) this.quietHitT = 0.1;
-    if (p.stage > b.stage || b.hidden) { if (show) { this.burst(x, y, new THREE.Color(0.6, 0.8, 2), 4, 200); sfx("shield", x / HALF_W, 0.25, 1.6); } return; }  // shielded: not yet (or hiding)
+    if (p.stage > b.stage || b.hidden) { if (show) { this.burst(x, y, new THREE.Color(0.6, 0.8, 2), 4, 200); sfx("shield", x / HALF_W, 0.25, 1.6); this.pop(x, y + 20, "SHIELDED", "#78f"); } return; }  // shielded: not yet (or hiding)
+    // Fortress armour: only the gap lets damage through, and only while it faces you.
+    if (p.armor && p.armorA !== undefined) {
+      let d = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)) - p.armorA;
+      while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+      if (Math.abs(d) > 0.9) {
+        if (show) { const a = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)); this.burst(b.x + p.ox + Math.cos(a) * (p.r + 10), b.y + p.oy + Math.sin(a) * (p.r + 10), new THREE.Color(0.8, 0.9, 2.2), 5, 220); sfx("shield", x / HALF_W, 0.2, 1.8); this.pop(b.x + p.ox, b.y + p.oy + p.r, "ARMOUR", "#9ab"); }
+        return;
+      }
+    }
     const mult = BOSS_RESIST[b.kind][w] ?? 1;
     p.hp -= dmg * mult;
+    p.acc = (p.acc ?? 0) + dmg * mult;
     this.noteResist(b.name, w, mult, x, y, quiet);
     if (show) {
-      p.obj.scale.setScalar(1.06);
-      setTimeout(() => p.obj.scale.setScalar(1), 50);
-      sfx("hit", x / HALF_W, 0.4);
+      // A splash in the part's colour where it hit, and the part flashes.
+      p.obj.scale.setScalar(1.08);
+      setTimeout(() => p.obj.scale.setScalar(1), 60);
+      const c = new THREE.Color(p.mat.color.getHex()).multiplyScalar(1.5);
+      this.burst(x, y, c, mult > 1 ? 12 : 7, mult > 1 ? 340 : 260);
+      sfx("hit", x / HALF_W, 0.45, mult > 1 ? 0.8 : 1);
     }
+    if ((p.popT ?? 0) <= 0) this.flushPop(p, b, mult);
     if (p.hp > 0) return;
     p.alive = false;
     p.obj.visible = false;
@@ -1320,6 +1436,20 @@ export class Game {
     this.refreshShields();
   }
 
+  /** Damage numbers over boss parts (main draws them). Gathered per part, so beams and pools show sums. */
+  popups: { x: number; y: number; text: string; color: string }[] = [];
+  private popCool = new Map<string, number>();
+  private pop(x: number, y: number, text: string, color: string) {
+    // Words (SHIELDED, ARMOUR) at most every 0.6 s each; numbers always.
+    if (!/^d/.test(text)) { if (this.runTime - (this.popCool.get(text) ?? -9) < 0.6) return; this.popCool.set(text, this.runTime); }
+    if (this.popups.length < 40) this.popups.push({ x, y, text, color });
+  }
+  private flushPop(p: BossPart, b: Boss, mult = 1) {
+    const v = Math.round((p.acc ?? 0) * 10);  // shown x10: readable numbers
+    p.acc = 0; p.popT = 0.22;
+    if (v >= 1) this.pop(b.x + p.ox + (Math.random() - 0.5) * p.r, b.y + p.oy + p.r * 0.6, String(v) + (mult > 1 ? "!" : ""), mult > 1 ? "#ffb040" : mult < 1 ? "#aab" : "#fff");
+  }
+
   private removeBoss() {
     const b = this.boss!;
     this.endAttack(b);
@@ -1327,6 +1457,7 @@ export class Game {
     b.frame.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
     disposeMaterial(b.frameMat);
     for (const p of b.parts) { disposeMaterial(p.mat); disposeMaterial(p.shieldMat); }
+    b.mats.forEach(disposeMaterial);
     this.boss = null;
   }
 
@@ -1350,22 +1481,64 @@ export class Game {
     const st = b.stage, home = HALF_H - (this.demo ? 300 : 250);
     const cx = this.demo ? DEMO_X : 0, sway = (this.demo ? 90 : [200, 300, 360][st] ?? 300);
     let tx = cx + Math.sin(b.age * [0.3, 0.45, 0.6][st]) * sway, ty = b.leaving ? HALF_H + 600 : home + (st === 2 ? Math.sin(b.age * 0.9) * 40 : 0);
+    // Each boss moves its own way.
+    const T = b.age, wave = (a: number, f1: number, f2: number, ph: number) => a * (0.65 * Math.sin(T * f1 + ph) + 0.35 * Math.sin(T * f2 + ph * 2.3));
+    if (b.kind === "fortress") { tx = cx + wave(85, 0.33, 0.8, 0); ty = home + 10 + wave(22, 0.55, 1.3, 1); }  // anchored, but floating heavily
+    else if (b.kind === "warden") { tx = cx + 90 * Math.sin(T * 0.27); ty = home - 30 + 32 * Math.sin(T * 0.54); }  // a slow figure of eight
+    else if (b.kind === "turtle") { tx = cx + Math.sin(T * 0.22) * sway * 0.8 + wave(25, 0.9, 1.7, 2); ty = home - Math.abs(Math.sin(T * 1.4)) * 18; }  // a crawl that bobs with each step
+    else tx += wave(30, 0.5, 1.1, 3);
+    if (b.leaving) ty = HALF_H + 600;
+    if (b.kind === "warden") {
+      // The ring spins (faster each section): its parts circle the eye.
+      b.spin += dt * [0.32, 0.48, 0.3][st];
+      // The eye (last section) blinks: shut (and safe) for 2 s in every 5.5.
+      const shut = st === 2 && !b.leaving && (b.age % 5.5) > 3.5;
+      const eye = b.parts.find((p) => p.label === "EYE");
+      if (eye) eye.obj.scale.set(1, shut ? 0.12 : 1, 1);
+      if (shut !== b.hidden) { b.hidden = shut; this.refreshShields(); sfx("shield", b.x / HALF_W, 0.4, shut ? 0.7 : 1.3); }
+    }
+    if (b.kind === "fortress") for (const p of b.parts) if (p.armor && p.armorA !== undefined) {
+      // The armour turns round each open part; the gap swings past you.
+      p.armorA += dt * (st % 2 ? -0.75 : 0.75) * (p.bx! < 0 ? -1 : 1);
+      p.armor.rotation.z = p.armorA;
+    }
+    for (const p of b.parts) { if ((p.popT ?? 0) > 0) { p.popT! -= dt; if (p.popT! <= 0 && (p.acc ?? 0) > 0.5) this.flushPop(p, b); } if (p.reticle) p.reticle.rotation.z = b.age * 1.2; }
     if (b.charge) {
       const c = b.charge;
       c.t += dt;
       const k = c.t < 0.55 ? c.t / 0.55 : c.t < 0.9 ? 1 : Math.max(0, 1 - (c.t - 0.9) / 0.7);
-      tx = c.x0 + (c.tx - c.x0) * Math.min(1, c.t / 0.55);
+      tx = c.x0 + (c.tx - c.x0) * k;
       ty = home + (c.ty - home) * k;
       if (c.t > 1.6) b.charge = null;
+      b.vx = (tx - b.x) / Math.max(dt, 1e-4); b.vy = 0;
       b.x = tx; b.y = ty;
+    } else if (b.kind === "dreadnought" && !b.leaving) {
+      // Passes: across the screen from one side to the other, then back the other way after a short pause.
+      b.passT += dt;
+      const P = this.demo ? 5 : 6.5, gap = 1.2, f = clamp(b.passT / P, 0, 1), e = f * f * (3 - 2 * f), far = HALF_W + 420;
+      const nx = (this.demo ? cx : 0) + b.passDir * (-far + 2 * far * e);
+      b.vx = (nx - b.x) / Math.max(dt, 1e-4); b.x = nx;
+      // A long rolling wave up and down as it crosses.
+      b.y += (home - 20 + Math.sin(T * 1.1) * 40 + Math.sin(T * 2.3) * 12 - b.y) * (1 - Math.exp(-dt * 2.5));
+      if (b.passT > P + gap) { b.passT = 0; b.passDir = -b.passDir; }
     } else {
-      b.x += (tx - b.x) * (1 - Math.exp(-dt * 1.5));
-      b.y += (ty - b.y) * (1 - Math.exp(-dt * (b.leaving ? 1.2 : 0.9)));
+      // A spring follows the target: eases in, overshoots a touch, settles - it sways rather than slides.
+      const k = b.leaving ? 2.2 : 3.2, damp = 2.5;
+      b.vx += ((tx - b.x) * k - b.vx * damp) * dt;
+      b.vy += ((ty - b.y) * k - b.vy * damp) * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
     }
     b.frame.position.set(b.x, b.y, 0);
-    b.frame.rotation.z = Math.sin(b.age * 0.5) * 0.04;
+    // It banks into its movement; the turtle waddles, the fortress rocks a little.
+    b.bank += (clamp(-b.vx / 1600, -0.13, 0.13) - b.bank) * (1 - Math.exp(-dt * 3));
+    const extra = b.kind === "turtle" ? Math.sin(T * 2.8) * 0.05 : b.kind === "fortress" ? Math.sin(T * 0.7) * 0.025 : b.kind === "warden" ? b.spin : 0;
+    const R = b.bank + extra;
+    b.frame.rotation.z = R;
     for (const p of b.parts) if ((p.punchT ?? -1) >= 0) this.updatePunch(b, p, dt);
     if (b.kind === "turtle") this.updateTuck(b, dt);
+    // Parts sit where they are in the boss; hits use the same spots, tilted with it.
+    const cr = Math.cos(R), sr = Math.sin(R);
+    for (const p of b.parts) { const lx = p.lx ?? p.ox, ly = p.ly ?? p.oy; p.obj.position.set(lx, ly, 1); p.ox = lx * cr - ly * sr; p.oy = lx * sr + ly * cr; }
     if (b.leaving && b.y > HALF_H + 520) { this.say("THE BOSS GOT AWAY"); this.removeBoss(); return; }
     // Bumping into it hurts.
     if (this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h) this.hurt(35);
@@ -1376,6 +1549,7 @@ export class Game {
     if (!b.attack) {
       b.nextAttack -= dt;
       if (b.nextAttack > 0) return;
+      if (b.kind === "dreadnought" && Math.abs(b.x - cx) > HALF_W - 150) return;  // off screen between passes
       const list = BOSS_DEFS[b.kind].sections[st].attacks;
       const kind = list[b.attackIndex++ % list.length];
       const a = ATTACKS[kind];
@@ -1405,15 +1579,17 @@ export class Game {
     b.hidden = want === 1 && b.tuck > 0.5;
     if (b.hidden !== was) { sfx("shield", b.x / HALF_W, 0.6, b.hidden ? 0.7 : 1.3); this.refreshShields(); }
     const k = 1 - 0.42 * b.tuck;
-    for (const p of b.parts) if (p.bx !== undefined && (p.punchT ?? -1) < 0) { p.ox = p.bx * k; p.oy = p.by! * k; p.obj.position.set(p.ox, p.oy, 1); }
+    for (const p of b.parts) if (p.bx !== undefined && (p.punchT ?? -1) < 0) { p.lx = p.bx * k; p.ly = p.by! * k; }
     if (b.head) { b.head.position.y = -222 + 150 * b.tuck; b.head.scale.setScalar(1 - 0.6 * b.tuck); }
     b.frameMat.color.set(0xff5fa8).lerp(new THREE.Color(0x6688ff), b.tuck).multiplyScalar(1.4 + 0.8 * b.tuck);
   }
 
   /** A front foot shoots out at where you are, holds, and pulls back; the fist hurts (and can be hit). */
   private launchPunch(b: Boss, p: BossPart) {
-    const fx = b.x + p.bx!, fy = b.y + p.by!, dx = this.sx - fx, dy = this.sy - fy, l = Math.hypot(dx, dy) || 1;
-    p.pdx = dx / l; p.pdy = dy / l; p.reach = clamp(l - 10, 150, 720); p.punchT = 0;
+    const fx = b.x + p.ox, fy = b.y + p.oy, dx = this.sx - fx, dy = this.sy - fy, l = Math.hypot(dx, dy) || 1;
+    // The direction in the boss's own (tilted) frame.
+    const R = b.frame.rotation.z, wx = dx / l, wy = dy / l;
+    p.pdx = wx * Math.cos(R) + wy * Math.sin(R); p.pdy = -wx * Math.sin(R) + wy * Math.cos(R); p.reach = clamp(l - 10, 150, 720); p.punchT = 0;
   }
   private updatePunch(b: Boss, p: BossPart, dt: number) {
     const t0 = p.punchT!, t = (p.punchT = t0 + dt), R = p.reach!;
@@ -1422,12 +1598,11 @@ export class Game {
     const flash = t < 0.3 && Math.floor(t * 20) % 2 === 0;
     p.mat.color.set(0x33d6e0).multiplyScalar(flash ? 4 : 2.4);  // the fist flashes as it winds up
     if (t0 < 0.3 && t >= 0.3) sfx("boomSmall", (b.x + p.bx!) / HALF_W, 0.6, 0.55);
-    p.ox = p.bx! + p.pdx! * ext; p.oy = p.by! + p.pdy! * ext;
-    p.obj.position.set(p.ox, p.oy, 1);
+    p.lx = p.bx! + p.pdx! * ext; p.ly = p.by! + p.pdy! * ext;
     const L = Math.max(0, ext);
     if (p.arm) { p.arm.visible = p.alive && L > 8; p.arm.position.set(p.bx!, p.by!, 0.5); p.arm.rotation.z = Math.atan2(-p.pdx!, p.pdy!); p.arm.scale.set(1, L, 1); }
     if (p.alive && ext > 0 && this.dead <= 0 && Math.hypot(this.sx - (b.x + p.ox), this.sy - (b.y + p.oy)) < p.r * 0.8 + this.hitR) this.hurt(25);
-    if (t >= 1.1) { p.punchT = -1; p.ox = p.bx!; p.oy = p.by!; p.obj.position.set(p.ox, p.oy, 1); if (p.arm) p.arm.visible = false; }
+    if (t >= 1.1) { p.punchT = -1; p.lx = p.bx!; p.ly = p.by!; if (p.arm) p.arm.visible = false; }
   }
 
   /** Where shots come from: the open section's parts. */
@@ -1497,6 +1672,12 @@ export class Game {
         break;
       case "punch":
         if (every(0.7)) { const feet = b.parts.filter((q) => q.alive && q.arm && (q.punchT ?? -1) < 0); if (feet.length) this.launchPunch(b, feet[at.n++ % feet.length]); }
+        break;
+      case "broadside":
+        if (every(0.22)) {
+          for (const e of em) this.eshots.push({ x: e.x + b.rng.range(-e.r, e.r), y: e.y - e.r * 0.6, vx: b.rng.range(-30, 30), vy: -this.shotSpeed(420), r: 9, color: new THREE.Color(2.4, 0.7, 1.6), dmg: 10, life: 5 });
+          if (at.n++ % 3 === 0) sfx("enemyShot", b.x / HALF_W, 0.4, 0.8);
+        }
         break;
       case "hatch":
         // Tiny turtles from under the shell (at most 10 out at once): they swim after you.
@@ -1790,6 +1971,7 @@ export class Game {
   private demoMoves(k: DemoKind): { move: Move; where: string }[] {
     const out: { move: Move; where: string }[] = [{ move: "default", where: "" }];
     for (const l of LEVELS) {
+      if (l.id.startsWith("daily")) continue;
       const m = l.moves?.[k as EnemyKind];
       if (!m) continue;
       const name = l.name.replace(/^\d+\s+/, "").toUpperCase(), have = out.find((o) => o.move === m);
@@ -1984,6 +2166,7 @@ export class Game {
   /** Scatter coins worth `total` from a destroyed enemy (5s and 25s). */
   private dropCoins(x: number, y: number, total: number) {
     if (this.demo) return;
+    total = Math.round(total * this.coinMul);
     while (total > 0 && this.coinDrops.length < MAX_COINS) {
       const v = total >= 25 ? 25 : 5;
       total -= v;

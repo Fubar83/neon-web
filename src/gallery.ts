@@ -125,9 +125,10 @@ export const GALLERY: GalleryEntry[] = [
   },
   {
     kind: "fortress", name: "Boss: Fortress", color: "#8899ff",
-    stats: [["Sections", "gun deck, generators, core"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "read the warnings, dodge, hit back in the rests"]],
+    stats: [["Sections", "gun deck, generators, core"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "line up with the gap in the turning armour, then fire"]],
     abilities: [
-      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still; it leaves after 3 minutes",
+      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still; it leaves after 3 minutes",
+      "ANCHORED: it never moves, but armour turns round each open part - only shots fired while the gap faces you get through (ARMOUR means blocked)",
       "GUN DECK: aimed volleys, sweeping fans",
       "GENERATORS (two): homing missiles (shoot them down), rings with a gap, volleys",
       "CORE: laser grid (find the free lane), a slow spiral, missiles",
@@ -135,29 +136,31 @@ export const GALLERY: GalleryEntry[] = [
   },
   {
     kind: "dreadnought", name: "Boss: Dreadnought", color: "#ff66cc",
-    stats: [["Sections", "bow guns, broadsides, reactor"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "keep moving; dodge its ram sideways"]],
+    stats: [["Sections", "bow guns, broadsides, reactor"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "hit it while it crosses; never sit under it"]],
     abilities: [
-      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still; it leaves after 3 minutes",
-      "BOW GUNS: sweeping fans, mines that burst into rings",
-      "BROADSIDES (two): laser sweeps that follow you, volleys, mines",
-      "REACTOR: it rams you (sidestep the lunge), missiles, spiral, laser sweeps",
+      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still; it leaves after 3 minutes",
+      "MAKES PASSES: it crosses the screen from side to side, leaves, and comes back the other way; it only attacks while on screen",
+      "BOW GUNS: broadsides (shells straight down as it passes), mines that burst into rings",
+      "BROADSIDES (two): broadsides, laser sweeps that follow you, mines",
+      "REACTOR: broadsides, it rams you (sidestep the lunge), missiles, laser sweeps",
     ],
   },
   {
     kind: "warden", name: "Boss: Warden", color: "#55ffdd",
-    stats: [["Sections", "pylons, crown, eye"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "find the gaps and lanes"]],
+    stats: [["Sections", "pylons, crown, eye"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "follow the spinning parts; wait for the eye to open"]],
     abilities: [
-      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still; it leaves after 3 minutes",
+      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still; it leaves after 3 minutes",
+      "SPINS: its ring turns all the time (faster in the second section), carrying the pylons and crown round the eye",
       "PYLONS (two): rings with a gap, mines",
       "CROWN (two): laser grids, volleys, rings",
-      "EYE: laser sweeps, homing missiles, spiral, laser grids",
+      "EYE: blinks - shut (and safe) for 2 s in every 5.5; laser sweeps, homing missiles, spiral, laser grids",
     ],
   },
   {
     kind: "turtle", name: "Boss: Giant Turtle", color: "#ff5fa8",
     stats: [["Sections", "back feet, front feet, shell"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "dodge sideways from the fists; sweep up the babies"], ["Where", "Sunny Synth, Abyss Ocean, Pyramid Dunes"]],
     abilities: [
-      "Three sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots", "One attack at a time with a warning first, then a short rest to hit back", "Its hard shell shrugs off shockwaves and some pulse damage; lava cracks it",
+      "Three sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time with a warning first, then a short rest to hit back", "Its hard shell shrugs off shockwaves and some pulse damage; lava cracks it",
       "PUNCHES: the front feet flash, then shoot out at where you are, hold, and pull back - move!",
       "BABY TURTLES: tiny turtles hatch from under the shell in pairs and swim after you",
       "HIDING: now and then it pulls its head and feet into its shell (it glows blue) and is invincible for about 3 seconds - save your shots and dodge",

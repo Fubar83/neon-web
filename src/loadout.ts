@@ -1,6 +1,7 @@
 // The ship's set-up before a run: hull and colour (free, chosen in the hangar). Weapons, add-ons and their
 // upgrades are bought during the run with the coins you collect (see shop.ts), so every run starts equal.
 import type { PrimaryKind, SecondaryKind } from "./game";
+import { getItem, setItem } from "./store";
 
 export type HullKind = "falcon" | "dart" | "bulwark";
 export type AddonKind = "missiles" | "regen" | "wingman" | "repair";
@@ -69,7 +70,7 @@ const KEY = "neon.loadout";
 /** The saved set-up (anything unknown falls back to the default). */
 export function loadLoadout(): Loadout {
   let l: Partial<Loadout> = {};
-  try { l = JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { /* use the default */ }
+  try { l = JSON.parse(getItem(KEY) ?? "{}"); } catch { /* use the default */ }
   const d = DEFAULT_LOADOUT;
   return {
     hull: l.hull && HULLS[l.hull] ? l.hull : d.hull,
@@ -78,5 +79,5 @@ export function loadLoadout(): Loadout {
 }
 
 export function saveLoadout(l: Loadout) {
-  try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* not saved */ }
+  setItem(KEY, JSON.stringify(l));
 }

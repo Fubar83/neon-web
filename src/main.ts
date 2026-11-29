@@ -6,7 +6,9 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { setLineResolution } from "./neon";
 import { NeonWorld, LOOK } from "./world";
-import { Game, LEVELS, HALF_H, UPGRADES, WEAPONS, type LevelDef } from "./game";
+import { initStore, getItem, setItem } from "./store";
+import { activate, activeBonus, bonusOn, BONUS_NAME, canActivate, dayDone, dayNumber, markDone, streak, STREAK_NEEDED, weekday, WEEKDAY_BONUS, WEEKDAY_NAME, type DayBonus } from "./streak";
+import { Game, LEVELS, dailyLevel, HALF_H, HALF_W, UPGRADES, WEAPONS, type LevelDef } from "./game";
 import { ADDONS, loadLoadout, saveLoadout, type Loadout } from "./loadout";
 import { Panel } from "./panel";
 import { hangarRows } from "./hangar";
@@ -62,9 +64,10 @@ document.addEventListener("click", (e) => {
 let world: NeonWorld | null = null;
 let game: Game | null = null;
 let music: Music | null = null;
-let musicMuted = localStorage.getItem("neon.muted") === "1";
-let skill = Number(localStorage.getItem("neon.skill") ?? 1);
-let menuIndex = Number(localStorage.getItem("neon.menu") ?? 1);
+// (Read from the saved data once it has been checked: see the start-up at the bottom.)
+let musicMuted = false;
+let skill = 1;
+let menuIndex = 1;
 let inMenu = true;
 let inGallery = false;
 let inHangar = false;
@@ -144,7 +147,7 @@ const radio = new Panel($("hangar"), () => ({
     { title: "PLAYER", items: [
       { name: radioOn ? "STOP" : "PLAY", desc: "Start or stop the radio.", pick: () => { if (radioOn) { music?.stop(); music = null; radioOn = false; } else radioPlay(); return true; } },
       { name: "NEXT", desc: "The next song (then the next station).", pick: () => { if (++radioTrack > 5) { radioTrack = 0; radioStation = (radioStation + 1) % RADIO.length; } radioPlay(); return true; } },
-      { name: musicMuted ? "MUSIC IN RUNS: OFF" : "MUSIC IN RUNS: ON", desc: "Music during runs and in the menu (sound effects stay on). Same as the M key.", selected: !musicMuted, pick: () => { musicMuted = !musicMuted; localStorage.setItem("neon.muted", musicMuted ? "1" : "0"); return true; } },
+      { name: musicMuted ? "MUSIC IN RUNS: OFF" : "MUSIC IN RUNS: ON", desc: "Music during runs and in the menu (sound effects stay on). Same as the M key.", selected: !musicMuted, pick: () => { musicMuted = !musicMuted; setItem("neon.muted", musicMuted ? "1" : "0"); return true; } },
     ] },
   ],
   note: "All music is made live in the browser: each song comes from its style and a seed, so it sounds the same every time.",
@@ -198,6 +201,7 @@ function renderMenu() {
     d.onclick = () => { menuIndex = i; startLevel(); };
     d.onmouseenter = () => { if (menuIndex !== i) { menuIndex = i; renderMenu(); previewTheme(); } };
     listEl.appendChild(d);
+    if (l.id.startsWith("daily")) listEl.appendChild(streakInfo());
   });
   // Extras: the hangar (loadout) and the gallery of enemies and the ship.
   const g = document.createElement("div"); g.className = "group"; g.textContent = "EXTRAS"; listEl.appendChild(g);
@@ -220,7 +224,7 @@ function renderMenu() {
 // Best score per level and difficulty (the run is the same for everyone, so these compare).
 const bestKey = (id: string, s: number) => `neon.bestscore.${id}.${s}`;
 const pts = (n: number) => Math.floor(n).toLocaleString("en-US");
-const best = (id: string, s: number) => Number(localStorage.getItem(bestKey(id, s)) ?? 0);
+const best = (id: string, s: number) => Number(getItem(bestKey(id, s)) ?? 0);
 const fmt = (m: number) => Math.floor(m).toLocaleString("en-US") + " m";
 
 let previewId = "";
@@ -229,8 +233,50 @@ function previewTheme() {
   if (l && l.theme + l.seed !== previewId) { previewId = l.theme + l.seed; setWorld(l); }
 }
 
+/** The weekly streak bonus, if this week has one for you. */
+function applyBonus(g: Game, b: DayBonus | null) {
+  if (!b) return;
+  switch (b) {
+    case "damage": g.damage *= 1.2; g.bonusDmg = 1.2; break;
+    case "fire": g.fireRate *= 1.15; g.bonusRate = 1.15; break;
+    case "weapon": if (g.weapon < 2) { g.weapon = 2; g.bonusLvl = 1; } break;
+    case "life": if (!g.level.gentle?.endless) g.lives++; break;
+    case "shield": g.shieldHits = Math.max(g.shieldHits, 3); break;
+    case "coins": g.coinMul = 1.3; break;
+    case "shop": g.priceMul = 0.75; break;
+  }
+  g.message = `STREAK BONUS: ${BONUS_NAME[b]}`; g.messageT = 3;
+}
+
+/** Short names for the weekday bonus list. */
+const BONUS_SHORT: Record<DayBonus, string> = { shop: "SHOP -25%", coins: "COINS +30%", damage: "DAMAGE +20%", shield: "SHIELD x3", fire: "FIRE +15%", weapon: "WEAPON LV 2", life: "+1 LIFE" };
+
+/** The streak line under the daily challenge: the last 7 days (finished ones lit), the streak, each
+ *  weekday's bonus (today's marked), and the button to spend a 7-day streak on today's bonus. */
+function streakInfo(): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "dinfo";
+  const today = dayNumber(), n = streak(today), now = activeBonus(today), wd = weekday(today);
+  const dots = Array.from({ length: 7 }, (_, i) => { const day = today - 6 + i; return `<span class="dd${dayDone(day) ? " on" : ""}${day === today ? " today" : ""}">${WEEKDAY_NAME[weekday(day)][0]}</span>`; }).join("");
+  const sched = WEEKDAY_BONUS.map((b, i) => `<span class="${i === wd ? "wd" : ""}">${WEEKDAY_NAME[i]} ${BONUS_SHORT[b]}</span>`).join(" · ");
+  let line: string;
+  if (now) line = `<div class="dnow">BONUS ACTIVE TODAY (all runs): ${BONUS_NAME[now]}</div>`;
+  else if (canActivate(today)) line = `<div class="dgoal"><span class="tapk dact" data-key="ActivateBonus">ACTIVATE ${BONUS_NAME[bonusOn(today)]}</span> uses the streak (B)</div>`;
+  else line = `<div class="dgoal">${STREAK_NEEDED - n} more day${STREAK_NEEDED - n === 1 ? "" : "s"} in a row to unlock a bonus - finish each day's challenge</div>`;
+  el.innerHTML = `<div>STREAK <b class="dn">${n}</b> ${dots}</div>${line}<div class="dsched">${sched}</div>`;
+  return el;
+}
+
+/** A new day brings a new daily level (if the game was left open past midnight UTC). */
+function refreshDaily() {
+  const i = LEVELS.findIndex((l) => l.id.startsWith("daily")), today = dailyLevel();
+  if (i >= 0 && LEVELS[i].id !== today.id) LEVELS[i] = today;
+}
+
 function openMenu() {
+  refreshDaily();
   hideEnd();
+  ($("msg") as HTMLElement).style.opacity = "0";  // no leftover run message over the menu
   inMenu = true;
   inGallery = false;
   inHangar = false;
@@ -273,7 +319,7 @@ function startLevel() {
   initAudio();
   ctx?.resume();
   const l = LEVELS[menuIndex];
-  localStorage.setItem("neon.menu", String(menuIndex));
+  setItem("neon.menu", String(menuIndex));
   sfx("menuSelect");
   inMenu = false;
   inGallery = false;
@@ -293,6 +339,7 @@ function startLevel() {
   loadout = loadLoadout();
   game = new Game(l, skill, loadout);
   scene.add(game.root);
+  applyBonus(game, activeBonus());
   playMusic(l.music, l.seed);
   // Phones: go full screen (and sideways, where the browser allows it) when a level is tapped.
   if (touch.enabled) enterFullscreen();
@@ -433,7 +480,8 @@ function updateHud() {
   if ((game.done || game.over) && !saved) {
     saved = true;
     newBest = game.score > b;
-    if (newBest) localStorage.setItem(bestKey(game.level.id, skill), String(game.score));
+    if (newBest) setItem(bestKey(game.level.id, skill), String(game.score));
+    if (game.done && game.level.id.startsWith("daily")) markDone(game.level.id);  // counts for the weekly streak
   }
   $("level").textContent = touch.enabled
     ? (game.tunnel ? `TUNNEL RUN   ${Math.round(game.tunnel.progress * 100)}%` : game.level.name.replace(/^\d+\s+/, "").toUpperCase())
@@ -462,7 +510,7 @@ function tick(dt: number) {
 
   if (input.hit("KeyM")) {
     musicMuted = !musicMuted;
-    localStorage.setItem("neon.muted", musicMuted ? "1" : "0");
+    setItem("neon.muted", musicMuted ? "1" : "0");
     if (ctx) musicBus.gain.value = musicMuted ? 0 : 0.5;
   }
   if (inHangar && game) {
@@ -488,9 +536,10 @@ function tick(dt: number) {
     const n = LEVELS.length + 3;
     if (input.hit("ArrowUp", "KeyW")) { menuIndex = (menuIndex + n - 1) % n; sfx("menuMove"); renderMenu(); previewTheme(); }
     if (input.hit("ArrowDown", "KeyS")) { menuIndex = (menuIndex + 1) % n; sfx("menuMove"); renderMenu(); previewTheme(); }
-    if (input.hit("ArrowLeft", "KeyA")) { skill = Math.max(0, skill - 1); localStorage.setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
-    if (input.hit("ArrowRight", "KeyD")) { skill = Math.min(2, skill + 1); localStorage.setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
+    if (input.hit("ArrowLeft", "KeyA")) { skill = Math.max(0, skill - 1); setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
+    if (input.hit("ArrowRight", "KeyD")) { skill = Math.min(2, skill + 1); setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
     if (input.hit("Enter", "KeyJ", "NumpadEnter")) startLevel();
+    if (input.hit("KeyB", "ActivateBonus")) { const b = activate(); if (b) { sfx("powerUp", 0, 0.8); renderMenu(); } }
     world?.update(dt, 120);
   } else if (game) {
     // Leaving a run asks first; Esc in the shop just goes back to the game.
@@ -545,8 +594,27 @@ radar.id = "radar";
 frame.appendChild(radar);
 const radarCtx = radar.getContext("2d")!;
 
+/** Damage numbers (and SHIELDED / ARMOUR) over mini-boss parts: they pop up and float away. */
+function drawPopups() {
+  if (!game || game.popups.length === 0) return;
+  const box = $("pops");
+  for (const p of game.popups) {
+    const el = document.createElement("span");
+    el.className = "pop" + (/^\d/.test(p.text) ? "" : " word");
+    el.textContent = p.text;
+    el.style.color = p.color;
+    el.style.left = `${((p.x + HALF_W) / (2 * HALF_W)) * 100}%`;
+    el.style.top = `${((HALF_H - p.y) / (2 * HALF_H)) * 100}%`;
+    el.addEventListener("animationend", () => el.remove());
+    setTimeout(() => el.remove(), 1200);  // (also when the page isn't animating)
+    box.appendChild(el);
+  }
+  game.popups.length = 0;
+}
+
 /** Draws the play field, or the tunnel when diving; a white flash on the way in and out. */
 function render() {
+  drawPopups();
   const t = game?.tunnel;
   radar.style.display = t ? "block" : "none";
   if (t) {
@@ -635,8 +703,15 @@ $("stage").addEventListener("pointerdown", (e) => {
 setupFullscreen();
 if (touch.enabled && !fullscreenSupported) $("fshint").textContent = "Full screen on iPhone: Share, then Add to Home Screen, and start NEON from there.";
 resize();
-openMenu();
-requestAnimationFrame(frameLoop);
+// Start once the saved data has been checked (signed scores and settings, see store.ts).
+initStore().catch(() => {}).then(() => {
+  musicMuted = getItem("neon.muted") === "1";
+  skill = Number(getItem("neon.skill") ?? 1);
+  menuIndex = Number(getItem("neon.menu") ?? 1);
+  loadout = loadLoadout();
+  openMenu();
+  requestAnimationFrame(frameLoop);
+});
 
 // For automated checks: window.neon exposes a little state.
 (window as unknown as { neon: unknown }).neon = {

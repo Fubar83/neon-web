@@ -47,6 +47,10 @@
       #endstats div { display: flex; justify-content: space-between; gap: 30px; color: #bcd; font-size: 14px; padding: 3px 0; border-bottom: 1px solid rgba(80,200,230,0.15); }
       #endstats b { color: #fff; font-weight: 600; }
       #endstats .nb { color: #ffd860; text-shadow: 0 0 10px rgba(255,200,60,0.7); justify-content: center; border: 0; letter-spacing: 0.2em; }
+      #pops { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
+      .pop { position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 1.15em; text-shadow: 0 0 8px currentColor, 0 0 2px #000; animation: popup 0.8s ease-out forwards; white-space: nowrap; }
+      .pop.word { font-size: 0.8em; letter-spacing: 0.15em; font-weight: 600; }
+      @keyframes popup { 0% { opacity: 0; margin-top: 0; transform: translate(-50%, -50%) scale(0.6); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); } 100% { opacity: 0; margin-top: -2.6em; transform: translate(-50%, -50%) scale(1); } }
       #radar { position: absolute; inset: 0; pointer-events: none; display: none; }
       #msg { left: 0; right: 0; top: 30%; text-align: center; font-size: 28px; font-weight: 600; color: #ffd860; opacity: 0; transition: opacity 0.3s; text-shadow: 0 0 14px rgba(255,200,60,0.7); }
       #menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; background: rgba(0,0,0,0.55); }
@@ -56,6 +60,18 @@
       .item { padding: 6px 24px; color: #9ab; cursor: pointer; letter-spacing: 0.08em; }
       .item.sel { background: rgba(30,150,200,0.35); color: #fff; box-shadow: inset 4px 0 #5ef; }
       .group { padding: 8px 18px 2px; color: #f6c; font-size: 12px; letter-spacing: 0.15em; }
+      .dinfo { padding: 4px 24px 8px; color: #8ab; font-size: 12px; letter-spacing: 0.05em; }
+      .dinfo .dd { display: inline-block; width: 1.5em; text-align: center; margin-left: 3px; border-radius: 3px; color: #567; border: 1px solid #234; }
+      .dinfo .dd.on { color: #062; background: #5f8; border-color: #5f8; box-shadow: 0 0 6px #5f8; }
+      .dinfo .dd.today { border-color: #ffd860; }
+      .dinfo .dd.miss { color: #744; border-color: #422; }
+      .dinfo .dgoal { margin-top: 4px; }
+      .dinfo .dgoal b { color: #ffd860; font-weight: 600; }
+      .dinfo .dnow { margin-top: 4px; color: #5f8; }
+      .dinfo .dn { color: #fff; font-size: 1.15em; margin-right: 4px; }
+      .dinfo .dsched { margin-top: 5px; color: #567; font-size: 0.85em; line-height: 1.5; }
+      .dinfo .dsched .wd { color: #ffd860; }
+      .dinfo .dact { color: #062; background: #ffd860; border-color: #ffd860; font-weight: 600; box-shadow: 0 0 8px rgba(255,216,96,0.6); }
       #skill { margin-top: 14px; font-size: 22px; color: #ffd860; }
       #skilldesc { color: #8ab; font-size: 13px; margin-top: 4px; }
       #hangar { overflow-anchor: none; position: absolute; z-index: 5; right: 0; top: 0; bottom: 0; width: 38%; box-sizing: border-box; padding: 18px 22px; background: rgba(4,6,16,0.97); border-left: 2px solid #3aa; font-size: 13px; color: #bcd; overflow-y: auto; }
@@ -174,6 +190,7 @@
         <span class="tapk" data-key="EndRetry">PLAY AGAIN</span> <span class="tapk cleave" data-key="EndMenu">MENU</span>
         <div class="chelp">ENTER or R play again &nbsp; ESC menu</div>
       </div></div>
+      <div id="pops"></div>
       <div id="flash" style="position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none;"></div>
       <div id="gallery" style="display:none">
         <div class="gtitle">GALLERY <span id="gcount"></span></div>

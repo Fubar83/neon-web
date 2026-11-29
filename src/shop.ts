@@ -7,7 +7,8 @@ import type { PanelItem, PanelRow } from "./panel";
 
 const coins = (n: number) => n.toLocaleString("en-US") + "c";
 
-/** A stackable upgrade for one weapon or add-on: the first costs \`price\`, each next one \`step\` more. */
+/** A stackable upgrade for one weapon or add-on: the first is cheap (60% of its price), then each level
+ *  costs twice the one before (see modPrice; step is unused). */
 export interface Mod { id: string; name: string; desc: string; max: number; price: number; step: number }
 
 /** Upgrades per weapon / add-on. The game reads the counts with Game.mod(owner, id). */
@@ -73,6 +74,15 @@ const SHIP: ShipUpgrade[] = [
   { id: "life", name: "EXTRA LIFE", desc: "One more life (twice per run).", max: 2, price: (n) => 600 + 300 * n, can: (g) => !g.level.gentle?.endless, apply: (g) => { g.lives++; } },
 ];
 
+/** What the next of an upgrade costs: the first is cheap, then each level doubles (60%, 120%, 240%, 480%
+ *  ... of its price). A little of everything is cheap; maxing one thing out is not. */
+function modPrice(_g: Game, m: Mod, n: number) {
+  return Math.round((m.price * 0.6 * 2 ** n) / 10) * 10;
+}
+
+/** A price after this run's discount (the weekly "shop 25% cheaper" bonus). */
+const cost = (g: Game, p: number) => Math.round((p * g.priceMul) / 10) * 10;
+
 function pay(g: Game, price: number) {
   if (g.coins < price) return false;
   g.coins -= price;
@@ -91,7 +101,7 @@ function toggle<T>(list: T[], v: T, max: number, min: number) {
 function modItems(g: Game, owner: string): PanelItem[] {
   const owned = g.owned.has(owner);
   return (MODS[owner] ?? []).map((m) => {
-    const n = g.mod(owner, m.id), price = m.price + m.step * n, maxed = n >= m.max;
+    const n = g.mod(owner, m.id), price = cost(g, modPrice(g, m, n)), maxed = n >= m.max;
     return {
       name: m.name, desc: m.desc + (owned ? "" : "  Buy the weapon first.") + (maxed ? "  Fully upgraded." : `  ${coins(price)}.`) + `  (${n}/${m.max})`,
       tag: maxed ? `${n}/${m.max} MAX` : `${n}/${m.max} · ${coins(price)}`, selected: n > 0, off: !owned || maxed || g.coins < price,
@@ -104,7 +114,7 @@ export function shopRows(g: Game): PanelRow[] {
   const head = (owned: boolean, on: boolean, price: number) => (on ? "ON" : owned ? "OFF" : coins(price));
   const rows: PanelRow[] = [];
   for (const p of ["pulse", "laser", "chain"] as PrimaryKind[]) {
-    const owned = g.owned.has(p), on = g.primaries.includes(p), price = PRIMARY_INFO[p].price;
+    const owned = g.owned.has(p), on = g.primaries.includes(p), price = cost(g, PRIMARY_INFO[p].price);
     rows.push({ title: `PRIMARY · ${WEAPONS[p].name}${on ? "  (on)" : ""}`, items: [{
       name: WEAPONS[p].name, desc: PRIMARY_INFO[p].desc + (owned ? "  Pick to switch it on or off (up to 2 primaries on; with two, each does 70% damage)." : `  ${coins(price)}.`),
       tag: head(owned, on, price), selected: on, off: !owned && g.coins < price,
@@ -112,7 +122,7 @@ export function shopRows(g: Game): PanelRow[] {
     }, ...modItems(g, p)] });
   }
   for (const s of ["lava", "shock"] as SecondaryKind[]) {
-    const owned = g.owned.has(s), on = g.secondary === s, price = SECONDARY_INFO[s].price;
+    const owned = g.owned.has(s), on = g.secondary === s, price = cost(g, SECONDARY_INFO[s].price);
     rows.push({ title: `SECONDARY · ${WEAPONS[s].name}${on ? "  (on)" : ""}`, items: [{
       name: WEAPONS[s].name, desc: SECONDARY_INFO[s].desc + (owned ? "  Pick to make it your secondary." : `  ${coins(price)}.`),
       tag: head(owned, on, price), selected: on, off: !owned && g.coins < price,
@@ -120,7 +130,7 @@ export function shopRows(g: Game): PanelRow[] {
     }, ...modItems(g, s)] });
   }
   for (const a of ["missiles", "regen", "wingman", "repair"] as AddonKind[]) {
-    const owned = g.owned.has(a), on = g.addons.includes(a), price = ADDONS[a].price;
+    const owned = g.owned.has(a), on = g.addons.includes(a), price = cost(g, ADDONS[a].price);
     rows.push({ title: `ADD-ON · ${ADDONS[a].name}${on ? "  (on)" : ""}`, items: [{
       name: ADDONS[a].name, desc: ADDONS[a].desc + (owned ? "  Pick to switch it on or off (up to 2 add-ons on)." : `  ${coins(price)}.`),
       tag: head(owned, on, price), selected: on, off: !owned && g.coins < price,
@@ -128,7 +138,7 @@ export function shopRows(g: Game): PanelRow[] {
     }, ...modItems(g, a)] });
   }
   rows.push({ title: "SHIP", items: SHIP.map((u) => {
-    const n = g.bought[u.id] ?? 0, price = u.price(n), maxed = n >= u.max || (u.can && !u.can(g));
+    const n = g.bought[u.id] ?? 0, price = cost(g, u.price(n)), maxed = n >= u.max || (u.can && !u.can(g));
     return {
       name: u.name, desc: u.desc + (maxed ? "  Not available now." : `  ${coins(price)}.`) + (n ? `  Bought ${n}x.` : ""),
       tag: maxed ? "MAX" : coins(price), off: maxed || g.coins < price,
