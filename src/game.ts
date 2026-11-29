@@ -308,9 +308,13 @@ interface Enemy {
   x: number; y: number; sx: number; sy: number; age: number; hp: number; maxHp: number; r: number; score: number;
   fire: number; fireMin: number; fireMax: number; burst: number; burstT: number; side: number; param: number; spin: number;
   dying: number; blinkT: number; ox: number; oy: number; fragment: boolean;
+  /** Blinker: where it will appear next (shown just before it jumps). */
+  dest?: [number, number];
   group: number; counted: boolean;
   /** Its flight pattern; where a dive aims (or when an orbit node broke free); the core a node circles. */
   move: Move; tx: number; link: Enemy | null;
+  /** Its level (1-5): more health, harder hits (shots and ramming x dmgMul), worth more. */
+  lvl: number; dmgMul: number;
   /** Velocity, for kinds that steer themselves (tiny turtles). */
   vx: number; vy: number;
   /** How fast it flies its path (slower early in a run, full speed from about the third danger level). */
@@ -1137,19 +1141,28 @@ export class Game {
     }
     const d = this.difficulty;
     const tough = this.toughness;
+    // Enemy levels 1-5: rising with the time flown (and how hard the level starts), and now and then a
+    // whole wave one level up. Each level: +30% health, +20% damage, +25% points and +20% coins; gold
+    // rings round it show the level (none at level 1). Gentle levels stop at 2; the gallery shows level 1.
+    const base = 1 + Math.floor(this.minutesIn / 2.5 + this.level.startDifficulty * 2);
+    const up = new Rng(this.level.seed * 7919 + this.waveIndex * 131).chance(0.25) ? 1 : 0;
+    const lvl = this.demo ? 1 : clamp(base + up, 1, this.level.gentle ? 2 : 5);
+    for (let i = 0; i < lvl - 1; i++) g.add(polylines([circle(r + 12 + i * 11, 32)], true, M(0xffd860, 1.1, 0.75)));
     const fireScale = (this.level.gentle?.fire ?? 1) * Math.max(0.45, 1 - 0.35 * d) * (1 + 0.8 * this.ease) / (1 + 0.08 * (tough - 1));
     // Tougher the further you get: with the difficulty, plus 25% more health per minute flown, and more
     // as your ship gets stronger (fire a little faster too). Rocks stay easier.
     if (kind !== "rock") hp *= (1 + 0.8 * d) * (1 + 0.25 * this.minutesIn) * (1 - 0.25 * this.ease) * tough;
     else hp *= Math.sqrt(tough);
-    score = Math.round((score * (1 + 0.2 * this.minute)) / 10) * 10;  // worth more each danger level
+    hp *= 1 + 0.3 * (lvl - 1);
+    score = Math.round((score * (1 + 0.2 * this.minute) * (1 + 0.25 * (lvl - 1))) / 10) * 10;  // worth more each danger level and enemy level
     const e: Enemy = {
       kind, obj: g, mats, color: new THREE.Color(color), rng, x, y, sx: x, sy: y, age: 0, hp, maxHp: hp, r, score,
       fire: rng.range(fireMin * 0.6, fireMax) * fireScale, fireMin: fireMin * fireScale, fireMax: fireMax * fireScale,
       burst: 0, burstT: 0, side, param, spin: spin * (rng.chance(0.5) ? 1 : -1), dying: 0, blinkT: 1.5, ox: 0, oy: 0, fragment,
       group: this.currentGroup, counted: false,
-      move: fragment ? "default" : this.demo ? this.demoMove : this.level.moves?.[kind] ?? "default", tx: this.sx, link: null, vx: 0, vy: 0,
-      pace: clamp(0.72 + 0.11 * this.minutesIn, 0.72, 1) * (this.level.gentle ? 0.9 : 1),
+      move: fragment ? "default" : this.demo ? this.demoMove : this.level.moves?.[kind] ?? "default", tx: this.sx, link: null, vx: 0, vy: 0, lvl, dmgMul: 1 + 0.2 * (lvl - 1),
+      // Slow until the first boss is beaten (to learn the enemies), then up to full speed.
+      pace: (this.earlyRun ? clamp(0.62 + 0.04 * this.minutesIn, 0.62, 0.72) : clamp(0.78 + 0.08 * this.minutesIn, 0.78, 1)) * (this.level.gentle ? 0.9 : 1),
     };
     const wg = this.groups.get(this.currentGroup);
     if (wg) wg.alive++;
@@ -1253,7 +1266,7 @@ export class Game {
       else if (e.kind === "jelly") e.obj.scale.set(1 + 0.12 * Math.sin(T * 3.2), 1 - 0.1 * Math.sin(T * 3.2), 1);
       else if (!STEADY.has(e.kind)) e.obj.rotation.set(Math.sin(T * 1.7) * 0.5, Math.cos(T * 1.3) * 0.55, T * e.spin);
       if (e.y < -HALF_H - 200 || e.y > HALF_H + 900 || Math.abs(e.x) > HALF_W + 600) { this.remove(e); continue; }
-      if (this.dead <= 0 && Math.hypot(e.x - this.sx, e.y - this.sy) < e.r + this.ramR) { this.hurt(e.kind === "cog" ? 40 : ["turtlet", "squid", "wasp", "interceptor"].includes(e.kind) ? 12 : 30); if (e.kind !== "cog") this.kill(e, false); continue; }
+      if (this.dead <= 0 && Math.hypot(e.x - this.sx, e.y - this.sy) < e.r + this.ramR) { this.hurt((e.kind === "cog" ? 40 : ["turtlet", "squid", "wasp", "interceptor"].includes(e.kind) ? 12 : 30) * e.dmgMul); if (e.kind !== "cog") this.kill(e, false); continue; }
       this.enemyFire(e, dt);
     }
   }
@@ -1263,15 +1276,30 @@ export class Game {
     if (!onScreen) return;
     const aim = (): [number, number] => { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
     if (e.kind === "blinker") {
+      // A jump is shown first: for half a second it flickers and sparks mark where it will appear. Until
+      // the first boss is beaten it jumps less often, only a short way, and fires one shot, not three.
       e.blinkT -= dt;
-      if (e.blinkT <= 0) {
-        e.blinkT = e.rng.range(1.8, 2.5);
-        const wx = this.demo ? DEMO_X + e.rng.range(-300, 300) : e.rng.range(-HALF_W + 150, HALF_W - 150), wy = e.rng.range(0, HALF_H - 120);
+      const early = this.earlyRun && !this.demo;
+      if (e.blinkT <= 0.5 && !e.dest) {
+        const far = early ? 260 : 9999;
+        const wx = this.demo ? DEMO_X + e.rng.range(-300, 300) : clamp(e.x + e.rng.range(-far, far), -HALF_W + 150, HALF_W - 150);
+        const wy = early ? clamp(e.y + e.rng.range(-160, 120), 40, HALF_H - 120) : e.rng.range(0, HALF_H - 120);
+        e.dest = [wx, wy];
+      }
+      if (e.dest) {
+        e.obj.visible = Math.floor(e.blinkT * 18) % 2 === 0;
+        if (Math.random() < 0.35) { const a = Math.random() * Math.PI * 2; this.spark(e.dest[0] + Math.cos(a) * 34, e.dest[1] + Math.sin(a) * 34, -Math.cos(a) * 60, -Math.sin(a) * 60, 0.3, e.color.clone().multiplyScalar(1.6)); }
+      }
+      if (e.blinkT <= 0 && e.dest) {
+        e.blinkT = early ? e.rng.range(3.2, 4.2) : e.rng.range(2.2, 2.9);
+        const [wx, wy] = e.dest;
+        e.dest = undefined; e.obj.visible = true;
         this.burst(e.x, e.y, e.color, 10, 200);
         e.ox += wx - e.x; e.oy += wy - e.y;
         this.burst(wx, wy, e.color, 10, 200);
         const [ax, ay] = aim();
-        this.fireShots(e, ax, ay, 3, 14, 470, new THREE.Color(0.6, 2, 2), 9);
+        if (early) this.fireShots(e, ax, ay, 1, 0, 400, new THREE.Color(0.6, 2, 2), 9);
+        else this.fireShots(e, ax, ay, 3, 14, 470, new THREE.Color(0.6, 2, 2), 9);
       }
       return;
     }
@@ -1295,11 +1323,11 @@ export class Game {
       // Jelly: a pulse of 8 slow shots all round.
       case "jelly": for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + e.age; this.fireShots(e, Math.cos(a), Math.sin(a), 1, 0, 210, new THREE.Color(2.2, 0.8, 1.8), 10); } break;
       // Gunship: a row of three bombs straight down.
-      case "gunship": for (const dx of [-30, 0, 30]) this.eshots.push({ x: e.x + dx, y: e.y - 30, vx: 0, vy: -this.shotSpeed(560), r: 8, color: new THREE.Color(2.4, 0.6, 0.9), dmg: 10, life: 6 }); sfx("enemyShot", e.x / HALF_W, 0.5); break;
+      case "gunship": for (const dx of [-30, 0, 30]) this.eshots.push({ x: e.x + dx, y: e.y - 30, vx: 0, vy: -this.shotSpeed(560), r: 8, color: new THREE.Color(2.4, 0.6, 0.9), dmg: 10 * e.dmgMul, life: 6 }); sfx("enemyShot", e.x / HALF_W, 0.5); break;
       // Worm: only the front segment shoots.
       case "worm": if (!this.enemies.some((o) => o.kind === "worm" && o.group === e.group && o.dying <= 0 && o.param < e.param)) this.fireShots(e, ax, ay, 1, 0, 500, new THREE.Color(2.4, 1.4, 0.3), 9); break;
       // Zapper: a bolt, five fast shots in a line straight down.
-      case "zapper": for (let i = 0; i < 5; i++) this.eshots.push({ x: e.x, y: e.y - 30 - i * 34, vx: 0, vy: -this.shotSpeed(780), r: 7, color: new THREE.Color(2.4, 2.4, 0.6), dmg: 10, life: 4 }); sfx("lightning", e.x / HALF_W, 0.25); break;
+      case "zapper": for (let i = 0; i < 5; i++) this.eshots.push({ x: e.x, y: e.y - 30 - i * 34, vx: 0, vy: -this.shotSpeed(780), r: 7, color: new THREE.Color(2.4, 2.4, 0.6), dmg: 10 * e.dmgMul, life: 4 }); sfx("lightning", e.x / HALF_W, 0.25); break;
       case "orbiter": this.fireShots(e, ax, ay, 3, 12, 480, new THREE.Color(0.6, 2.4, 0.8), 9); break;
       case "interceptor": if (e.age < 9) this.fireShots(e, ax, ay, 1, 0, 540, new THREE.Color(0.5, 1.8, 2.4), 8); break;
     }
@@ -1313,7 +1341,7 @@ export class Game {
     for (let i = 0; i < n; i++) {
       const a = ((i - (n - 1) / 2) * spreadDeg * Math.PI) / 180;
       const vx = dx * Math.cos(a) - dy * Math.sin(a), vy = dx * Math.sin(a) + dy * Math.cos(a);
-      this.eshots.push({ x: e.x + vx * e.r, y: e.y + vy * e.r, vx: vx * speed, vy: vy * speed, r, color, dmg: 10, life: 6 });
+      this.eshots.push({ x: e.x + vx * e.r, y: e.y + vy * e.r, vx: vx * speed, vy: vy * speed, r, color, dmg: 10 * (e.dmgMul ?? 1), life: 6 });
     }
     sfx("enemyShot", e.x / HALF_W, 0.5, r > 11 ? 0.7 : 1);
   }
@@ -1395,7 +1423,7 @@ export class Game {
 
   private kill(e: Enemy, scored: boolean) {
     if (this.done || this.over) scored = false;  // the run is over: nothing counts now
-    if (scored) { this.score += e.score; this.dropCoins(e.x, e.y, e.fragment ? 5 : COIN_VALUE[e.kind]); }
+    if (scored) { this.score += e.score; this.dropCoins(e.x, e.y, Math.round((e.fragment ? 5 : COIN_VALUE[e.kind]) * (1 + 0.2 * (e.lvl - 1)))); }
     e.counted = true;
     const wg = this.groups.get(e.group);
     if (wg) {
@@ -1405,6 +1433,7 @@ export class Game {
     this.explode(e.x, e.y, e.color.clone().multiplyScalar(1.6), e.kind === "cog" ? 2.4 : 1);
     for (const m of e.mats) m.color.setRGB(0.35, 0.36, 0.4);
     e.dying = 0.7;
+    e.obj.visible = true;  // (a blinker may have been mid-flicker)
     if (e.kind === "splitter" && !e.fragment) {
       this.currentGroup = e.group;  // the fragments belong to the same wave
       [-200, 0, 200].forEach((d, i) => this.spawn("splitter", e.x, e.y, 1, d, true, e.rng.int(1, 1e9) + i));
@@ -1581,6 +1610,9 @@ export class Game {
     sfx("warning", 0, 0.7, 1.2);
     this.refreshShields();
   }
+
+  /** Until the run's first mini-boss is beaten: enemies fly slower and blinkers go easy. */
+  get earlyRun() { return this.bossIndex === 0 || (this.bossIndex === 1 && !!this.boss); }
 
   /** Damage numbers over boss parts (main draws them). Gathered per part, so beams and pools show sums. */
   popups: { x: number; y: number; text: string; color: string }[] = [];

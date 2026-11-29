@@ -76,7 +76,7 @@ export const GALLERY: GalleryEntry[] = [
   {
     kind: "blinker", name: "Blinker", color: "#99ffff",
     stats: [["Points", "300"], ["Toughness", "9"], ["Comes", "in pairs"]],
-    abilities: ["Teleports about every 2 seconds", "Fires a 3-shot spread at you right after each jump", "Watch for the sparks where it lands"],
+    abilities: ["Teleports every 2-3 seconds: it flickers first and sparks mark where it will appear", "Fires a 3-shot spread at you right after each jump", "Until the first boss is beaten it jumps only a short way, about every 3.5 s, and fires a single shot"],
   },
   {
     kind: "cog", name: "Giant Cog", color: "#ffa020",
@@ -230,4 +230,4 @@ export const GALLERY_LEVEL: LevelDef = {
   tiers: [["drone"]], tunnels: [], bosses: [],
 };
 
-export const GALLERY_NOTE = "Every enemy is worth 20% more and gets tougher each danger level and as your ship gets stronger. Destroy a whole wave for a bonus.";
+export const GALLERY_NOTE = "Enemies come in levels 1-5 (gold rings round them show the level): each level has 30% more health, hits 20% harder and is worth more. Every enemy is worth 20% more and gets tougher each danger level and as your ship gets stronger. Destroy a whole wave for a bonus.";

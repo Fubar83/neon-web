@@ -242,8 +242,9 @@ export class TunnelRun {
     }
   }
 
-  /** The gap radar: a ring around the view with the blocks ahead drawn where they are around the tube
-   *  (red, brighter as they come closer) and the ship as a cyan mark, so you see early where to steer. */
+  /** The gap radar: a ring around the view showing the safe way through: for the next two rows of blocks
+   *  ahead, the open gaps around the tube (wide enough for the ship) in green - the nearest bright and thick,
+   *  the one after it faint - and the ship as a cyan mark, so you see early where to steer. */
   drawRadar(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.clearRect(0, 0, w, h);
     const range = 9000, R = Math.min(w, h) * 0.42, cx = w / 2, cy = h * 0.47;
@@ -257,21 +258,35 @@ export class TunnelRun {
     ctx.lineWidth = Math.max(3, R * 0.04);
     ctx.strokeStyle = "rgba(80,230,255,0.12)";
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-    // Blocks ahead, farthest first so the nearest draw on top.
-    const ahead = this.arcs.filter((a) => a.s1 > this.s && a.s0 < this.s + range).sort((a, b) => b.s0 - a.s0);
-    for (const a of ahead) {
-      const near = 1 - Math.max(0, a.s0 - this.s) / range;
-      ctx.strokeStyle = `rgba(255,${Math.round(60 - 40 * near)},40,${0.2 + 0.8 * near * near})`;
-      ctx.lineWidth = Math.max(4, R * (0.05 + 0.07 * near));
-      ctx.beginPath();
-      const n = 10;
-      for (let k = 0; k <= n; k++) {
-        const ang = screenAngle(Math.max(a.s0, this.s + 400), a.mid - a.half + (2 * a.half * k) / n);
-        const x = cx + Math.cos(ang) * R, y = cy - Math.sin(ang) * R;
-        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    // The next rows of blocks ahead (blocks at the same distance make one row), nearest first.
+    const ahead = this.arcs.filter((a) => a.s1 > this.s && a.s0 < this.s + range).sort((a, b) => a.s0 - b.s0);
+    const rows: Arc[][] = [];
+    for (const a of ahead) { const last = rows[rows.length - 1]; if (last && Math.abs(last[0].s0 - a.s0) < 60) last.push(a); else rows.push([a]); }
+    // Their open gaps, farther row first so the nearest draws on top.
+    const TAU = Math.PI * 2;
+    rows.slice(0, 2).reverse().forEach((row, i, list) => {
+      const first = i === list.length - 1;
+      const near = 1 - Math.max(0, row[0].s0 - this.s) / range;
+      // Blocked stretches around the tube (widened by the ship's size), merged; the rest is open.
+      const blocked = row.map((a) => { const lo = (((a.mid - a.half - SHIP_HALF) % TAU) + TAU) % TAU; return [lo, lo + 2 * (a.half + SHIP_HALF)] as [number, number]; }).sort((p, q) => p[0] - q[0]);
+      const gaps: [number, number][] = [];
+      let end = blocked[0][1];
+      for (let k = 1; k < blocked.length; k++) { if (blocked[k][0] > end) gaps.push([end, blocked[k][0]]); end = Math.max(end, blocked[k][1]); }
+      if (blocked[0][0] + TAU > end) gaps.push([end, blocked[0][0] + TAU]);
+      ctx.strokeStyle = first ? `rgba(60,255,130,${0.45 + 0.5 * near})` : "rgba(60,255,130,0.22)";
+      ctx.lineWidth = first ? Math.max(5, R * (0.06 + 0.07 * near)) : Math.max(3, R * 0.04);
+      const s = Math.max(row[0].s0, this.s + 400);
+      for (const [g0, g1] of gaps) {
+        ctx.beginPath();
+        const n = Math.max(4, Math.ceil((g1 - g0) * 6));
+        for (let k = 0; k <= n; k++) {
+          const ang = screenAngle(s, g0 + ((g1 - g0) * k) / n);
+          const x = cx + Math.cos(ang) * R, y = cy - Math.sin(ang) * R;
+          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
-    }
+    });
     // The ship's place on the ring.
     const sa = screenAngle(this.s + 400, this.theta);
     const sx = cx + Math.cos(sa) * R, sy = cy - Math.sin(sa) * R;
