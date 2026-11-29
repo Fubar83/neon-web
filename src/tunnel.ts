@@ -198,8 +198,8 @@ export class TunnelRun {
       return pts;
     };
     const f = loop(s - BLOCK_DEPTH / 2), b = loop(s + BLOCK_DEPTH / 2);
-    const line = lineMaterial(0xff2a10, 6, 3);
-    const edge = lineMaterial(0xffe0a0, 3, 2.5);  // a white-hot rim on the face you fly at
+    const line = lineMaterial(0xff2a10, 4, 1.8);
+    const edge = lineMaterial(0xffe0a0, 2.2, 1.5);  // a warm rim on the face you fly at
     this.mats.push(line, edge);
     const fill = this.fillMat.clone();
     const objs: THREE.Object3D[] = [polylines([f, b], true, line)];
@@ -228,7 +228,7 @@ export class TunnelRun {
 
   /** Near blocks glow and pulse; far ones are faint; ones well behind or far ahead aren't drawn. */
   private shadeBlocks() {
-    const pulse = 5 + 2 * Math.sin(this.time * 7);
+    const pulse = 2.4 + 0.6 * Math.sin(this.time * 7);  // a gentle pulse (less glare than before)
     for (const b of this.blocks) {
       const d = b.s - this.s;
       const show = d > -700 && d < 10000;
@@ -237,8 +237,8 @@ export class TunnelRun {
       const near = 1 - clamp((d - 1500) / 7000, 0, 1);  // 1 within 1500 ahead, 0 at 8500
       const k = 0.3 + 0.7 * near * near;  // even far ones stand out from the dim walls
       b.line.color.setRGB(pulse * k, 0.35 * k, 0.1 * k);
-      b.edge.color.setRGB(2.2 * k, 1.7 * k, 1 * k);
-      b.fill.opacity = 0.2 + 0.5 * near * near;
+      b.edge.color.setRGB(1.3 * k, 1 * k, 0.6 * k);
+      b.fill.opacity = 0.18 + 0.37 * near * near;
     }
   }
 
@@ -295,7 +295,7 @@ export class TunnelRun {
         case 5: { const dir = pr.chance(0.5) ? 1 : -1; for (let k = 0; k < 4; k++) this.addBlock(at + k * 700, safe + Math.PI + (k - 1.5) * dir * 0.9, 50 * D); return 2100; }  // a spiral round the far side
         case 6: { for (let k = 0; k < 5; k++) this.addBlock(at, safe + (50 + k * 65) * D, 11 * D); return 0; }  // a row of pillars
         case 7: { this.addBlock(at, safe + Math.PI + pr.range(-0.5, 0.5), 75 * D); return 0; }  // half the tube walled off
-        case 8: { for (const m of [45, 135, 225, 315]) this.addBlock(at, safe + m * D, 22 * D); return 0; }  // a cross: four blocks, four gaps
+        case 8: { for (const m of [45, 135, 225, 315]) this.addBlock(at, safe + m * D, 17 * D); return 0; }  // a cross: four blocks, four wide gaps
         case 9: { const off = (pr.chance(0.5) ? 1 : -1) * 0.3; this.addBlock(at, safe - off + Math.PI, 130 * D); this.addBlock(at + 900, safe + off + Math.PI, 130 * D); return 900; }  // two gates, gaps a little apart
         case 10: { for (const m of [90, 270]) this.addBlock(at, safe + m * D, 60 * D); return 0; }  // a ring with two gaps
         default: { for (let k = 0; k < 5; k++) this.addBlock(at, safe + (50 + k * 65) * D, 11 * D); for (let k = 0; k < 4; k++) this.addBlock(at + 700, safe + (82 + k * 65) * D, 11 * D); return 700; }  // two staggered rows of pillars
@@ -308,13 +308,13 @@ export class TunnelRun {
         // Kinds: 0 block, 1 pair, 2 ring gate, 3 slalom, 4 three blades, 5 spiral, 6 pillars, 7 half wall,
         // 8 cross, 9 two gates, 10 two-gap ring, 11 two rows of pillars. More of them as the tunnel goes on.
         let pool = T < 0.15 ? [0, 6, 7] : T < 0.35 ? [0, 1, 4, 6, 7, 10] : T < 0.6 ? [0, 1, 2, 4, 5, 6, 7, 8, 10, 11] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-        if (ease >= 0.7) pool = pool.filter((k) => [0, 1, 6, 7, 10].includes(k));
+        if (ease >= 0.7) pool = pool.filter((k) => [0, 1, 2, 4, 6, 7, 10].includes(k));
         // Short groups; some alternate between two kinds.
         const a = r.pick(pool), b2 = r.pick(pool);
         kinds = r.chance(0.4) && b2 !== a ? [a, b2] : [a];
         seeds = [r.int(1, 1 << 30), r.int(1, 1 << 30)];
         left = r.int(2, 5);
-        spacing = (4200 + (2600 - 4200) * T) * (1 + 0.4 * ease) * (1.4 + (1 - 1.4) * clamp(T / 0.3, 0, 1));
+        spacing = (5300 + (3300 - 5300) * T) * (1 + 0.15 * ease) * (1.3 + (1 - 1.3) * clamp(T / 0.3, 0, 1));
         const reach = steerRate * (spacing / maxSpeed) * 0.55;
         const pattern = r.int(0, 2);
         step = pattern === 0 ? 0 : (r.chance(0.5) ? 1 : -1) * reach * 0.8;

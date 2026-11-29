@@ -340,6 +340,8 @@ interface Boss { kind: BossKind; name: string; x: number; y: number; sx: number;
   goal: [number, number, number]; wind: number;
   /** Kraken sweep: which tentacle, where its end is now (world), the red danger band shown meanwhile. */
   swipe: { tent: number; x: number; y: number } | null; zone: THREE.Mesh | null;
+  /** Drawn smaller so it takes at most half the screen each way (offsets and hit circles shrink with it). */
+  scale: number;
   /** Dreadnought passes (time into the pass, direction); Warden ring spin; boss-owned materials. */
   passT: number; passDir: number; spin: number; mats: LineMaterial[];
   /** Rage: 0 at first, +1 every 45 s from 90 s into the fight (up to 4): harder hits, quicker attacks. */
@@ -1462,7 +1464,7 @@ export class Game {
     }
     this.root.add(frame);
     this.boss = { kind, name: def.name, x: 0, y: HALF_H + 380, sx: 0, age: 0, parts, stage: 0, frame, frameMat, rng, spiral: 0, leaving: false,
-      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0, rage: 0, tents: [], goal: [0, 0, 0], wind: 0, swipe: null, zone: null };
+      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0, rage: 0, tents: [], goal: [0, 0, 0], wind: 0, swipe: null, zone: null, scale: 1 };
     this.boss.head = head;
     // Target markers on every part (shown on the open ones), and the fortress's turning armour.
     const retMat = lineMaterial(0xffee55, 2.5, 1.8), armMat = lineMaterial(0x99aaff, 5, 1.6);
@@ -1485,6 +1487,23 @@ export class Game {
       const tips = [0, 1, 4, 5];
       parts.filter((p) => p.label === "TENTACLE TIPS").forEach((p, i) => { p.tent = tips[i]; });
     }
+    // At most half the screen wide and half as tall: measure the outline and the parts (and the
+    // kraken's hanging tentacles), then shrink the whole boss to fit.
+    let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    const grow = (x: number, y: number, r = 0) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); };
+    for (const path of def.outline()) for (const v of path) grow(v.x, v.y);
+    for (const p of parts) {
+      const R = p.r + 32;  // with its target marker and shield ring
+      if (kind === "warden") { const d = Math.hypot(p.ox, p.oy) + R; grow(-d, -d); grow(d, d); }  // its ring spins: the parts sweep a circle
+      else grow(p.ox, p.oy, R);
+    }
+    if (kind === "kraken") grow(0, -420);  // the hanging tentacles
+    if (kind === "turtle") grow(0, -300);  // the head
+    const S = Math.min(1, (HALF_W * 0.86) / (x1 - x0), (HALF_H * 0.86) / (y1 - y0));
+    this.boss.scale = S;
+    frame.scale.setScalar(S);
+    // Smaller on screen: smaller hit circles, and less health to match.
+    for (const p of parts) { p.r *= S; p.hp *= S; p.maxHp *= S; }
     this.refreshShields();
     this.say(`BOSS: ${def.name}  -  ${def.tip}`, 3.5);
     sfx("warning", 0, 1);
@@ -1521,7 +1540,7 @@ export class Game {
     if (p.armor && p.armorA !== undefined) {
       let d = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)) - p.armorA;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-      if (Math.abs(d) > 1.0) {
+      if (Math.abs(d) > 1.15) {
         if (show) { const a = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)); this.burst(b.x + p.ox + Math.cos(a) * (p.r + 10), b.y + p.oy + Math.sin(a) * (p.r + 10), new THREE.Color(0.8, 0.9, 2.2), 5, 220); sfx("shield", x / HALF_W, 0.2, 1.8); this.pop(b.x + p.ox, b.y + p.oy + p.r, "ARMOUR", "#9ab"); }
         return;
       }
@@ -1635,7 +1654,7 @@ export class Game {
     }
     if (b.kind === "fortress") for (const p of b.parts) if (p.armor && p.armorA !== undefined) {
       // The armour turns round each open part; the gap swings past you.
-      p.armorA += dt * (st % 2 ? -0.75 : 0.75) * (p.bx! < 0 ? -1 : 1);
+      p.armorA += dt * (st % 2 ? -0.5 : 0.5) * (p.bx! < 0 ? -1 : 1);
       p.armor.rotation.z = p.armorA;
     }
     for (const p of b.parts) { if ((p.popT ?? 0) > 0) { p.popT! -= dt; if (p.popT! <= 0 && (p.acc ?? 0) > 0.5) this.flushPop(p, b); } if (p.reticle) p.reticle.rotation.z = b.age * 1.2; }
@@ -1683,10 +1702,10 @@ export class Game {
     if (b.rage > 0) b.frameMat.color.set(BOSS_DEFS[b.kind].color).lerp(new THREE.Color(0xff2020), 0.45 + 0.1 * b.rage + 0.15 * Math.sin(T * (5 + b.rage))).multiplyScalar(1.6);
     // Parts sit where they are in the boss; hits use the same spots, tilted with it.
     const cr = Math.cos(R), sr = Math.sin(R);
-    for (const p of b.parts) { const lx = p.lx ?? p.ox, ly = p.ly ?? p.oy; p.obj.position.set(lx, ly, 1); p.ox = lx * cr - ly * sr; p.oy = lx * sr + ly * cr; }
+    for (const p of b.parts) { const lx = p.lx ?? p.ox, ly = p.ly ?? p.oy; p.obj.position.set(lx, ly, 1); p.ox = (lx * cr - ly * sr) * b.scale; p.oy = (lx * sr + ly * cr) * b.scale; }
     if (b.leaving && b.y > HALF_H + 520) { this.say("THE BOSS GOT AWAY"); this.removeBoss(); return; }
     // Bumping into it hurts.
-    if (this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h) this.hurt(35 * this.rageMul);
+    if (this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w * b.scale && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h * b.scale) this.hurt(35 * this.rageMul);
     this.updateBeams(dt);
     if (b.y > HALF_H - 40 || b.leaving) { this.endAttack(b); return; }
     // The attack cycle.
@@ -1738,13 +1757,13 @@ export class Game {
         let y = tn.by - tn.len * s + Math.cos(T * 1.1 + tn.ph + s * 2) * 12 * s + lift * 90 * s * s;
         if (b.swipe && b.tents[b.swipe.tent] === tn) {
           // Sweeping: the tentacle reaches down to its end, which sweeps along the bottom of the screen.
-          const dx = b.swipe.x - b.x, dy = b.swipe.y - b.y, lx = dx * cr + dy * sr, ly = -dx * sr + dy * cr;
+          const dx = (b.swipe.x - b.x) / b.scale, dy = (b.swipe.y - b.y) / b.scale, lx = dx * cr + dy * sr, ly = -dx * sr + dy * cr;
           x = tn.bx + (lx - tn.bx) * s + Math.sin(s * Math.PI) * 60 * tn.side; y = tn.by + (ly - tn.by) * s;
         } else if (tn.strike && k > 0) { const sx = tn.bx + (tn.strike.tx - tn.bx) * s + Math.sin(s * Math.PI) * 30 * tn.side, sy = tn.by + (tn.strike.ty - tn.by) * s; x += (sx - x) * k; y += (sy - y) * k; }
         pairs.push(px, py, 0.5, x, y, 0.5);
         px = x; py = y;
         // The last part of a lashing tentacle hurts.
-        if (tn.strike && k > 0.6 && s > 0.6 && this.dead <= 0) { const wx = b.x + x * cr - y * sr, wy = b.y + x * sr + y * cr; if (Math.hypot(this.sx - wx, this.sy - wy) < 24 + this.hitR) this.hurt(22 * this.rageMul); }
+        if (tn.strike && k > 0.6 && s > 0.6 && this.dead <= 0) { const wx = b.x + (x * cr - y * sr) * b.scale, wy = b.y + (x * sr + y * cr) * b.scale; if (Math.hypot(this.sx - wx, this.sy - wy) < 24 + this.hitR) this.hurt(22 * this.rageMul); }
       }
       tn.tip = [px, py];
       (tn.obj as unknown as { geometry: { setPositions(a: number[]): void } }).geometry.setPositions(pairs);
@@ -1755,7 +1774,7 @@ export class Game {
   private strike(b: Boss) {
     const free = b.tents.filter((t) => !t.strike);
     if (!free.length) return;
-    const R = b.frame.rotation.z, dx = this.sx - b.x, dy = this.sy - b.y;
+    const R = b.frame.rotation.z, dx = (this.sx - b.x) / b.scale, dy = (this.sy - b.y) / b.scale;
     let tx = dx * Math.cos(R) + dy * Math.sin(R), ty = -dx * Math.sin(R) + dy * Math.cos(R);
     const l = Math.hypot(tx, ty), max = 640; if (l > max) { tx *= max / l; ty *= max / l; }
     const tn = free.reduce((a, c) => (Math.abs(c.bx - tx) < Math.abs(a.bx - tx) ? c : a));
@@ -1781,7 +1800,7 @@ export class Game {
     const fx = b.x + p.ox, fy = b.y + p.oy, dx = this.sx - fx, dy = this.sy - fy, l = Math.hypot(dx, dy) || 1;
     // The direction in the boss's own (tilted) frame.
     const R = b.frame.rotation.z, wx = dx / l, wy = dy / l;
-    p.pdx = wx * Math.cos(R) + wy * Math.sin(R); p.pdy = -wx * Math.sin(R) + wy * Math.cos(R); p.reach = clamp(l - 10, 150, 720); p.punchT = 0;
+    p.pdx = wx * Math.cos(R) + wy * Math.sin(R); p.pdy = -wx * Math.sin(R) + wy * Math.cos(R); p.reach = clamp(l - 10, 150, 720) / b.scale; p.punchT = 0;
   }
   private updatePunch(b: Boss, p: BossPart, dt: number) {
     const t0 = p.punchT!, t = (p.punchT = t0 + dt), R = p.reach!;
@@ -1801,7 +1820,7 @@ export class Game {
   private minions(b: Boss, kind: EnemyKind, n: number, ox: number, oy: number) {
     const out = this.enemies.filter((e) => e.dying <= 0 && e.group === -1).length;
     for (let i = 0; i < n && out + i < 10; i++) {
-      const side = i % 2 ? 1 : -1, x = b.x + ox + side * 40 * i, y = b.y + oy;
+      const side = i % 2 ? 1 : -1, x = b.x + (ox + side * 40 * i) * b.scale, y = b.y + oy * b.scale;
       const e = this.spawn(kind, x, y, side, i * 2.1 + b.rng.range(0, 1), false, 6000 + this.waveIndex++ * 17);
       e.vx = side * 160; e.vy = -140;
       if (kind === "squid") e.tx = 0.2;  // its first jet
@@ -1913,7 +1932,7 @@ export class Game {
         }
         break;
       case "squids": if (every(0.7)) this.minions(b, "squid", 2, 0, -60); break;
-      case "launch": if (every(0.8)) for (const h of b.parts.filter((p) => p.label === "HANGARS")) this.minions(b, "interceptor", 1, h.ox, h.oy);
+      case "launch": if (every(0.8)) for (const h of b.parts.filter((p) => p.label === "HANGARS")) this.minions(b, "interceptor", 1, h.lx ?? h.bx!, h.ly ?? h.by!);
         break;
       case "turrets":
         if (every(0.32)) for (const p of b.parts.filter((q) => q.label === "TURRETS")) {
@@ -1930,7 +1949,7 @@ export class Game {
         break;
       case "swarm": if (every(0.7)) this.minions(b, "wasp", 2, 0, 150); break;
       case "eggs":
-        if (every(0.65)) { const x = b.x + b.rng.range(-60, 60), y = b.y + 150; this.eshots.push({ x, y, vx: b.rng.range(-140, 140), vy: -70, r: 14, color: new THREE.Color(2.4, 1.6, 0.5), dmg: 10, life: 9, fuse: b.rng.range(1.4, 2), look: "egg" }); }
+        if (every(0.65)) { const x = b.x + b.rng.range(-60, 60) * b.scale, y = b.y + 150 * b.scale; this.eshots.push({ x, y, vx: b.rng.range(-140, 140), vy: -70, r: 14, color: new THREE.Color(2.4, 1.6, 0.5), dmg: 10, life: 9, fuse: b.rng.range(1.4, 2), look: "egg" }); }
         break;
       case "summon":
         // The older bosses call in help: drones, fighters or blinkers.
@@ -1950,7 +1969,7 @@ export class Game {
         // Tiny turtles from under the shell (at most 10 out at once): they swim after you.
         if (every(0.6) && this.enemies.filter((e) => e.kind === "turtlet" && e.dying <= 0).length < 10) {
           for (const side of [-1, 1]) {
-            const e = this.spawn("turtlet", b.x + side * 120, b.y + 40, side, 0, false, 9000 + this.waveIndex++ * 13);
+            const e = this.spawn("turtlet", b.x + side * 120 * b.scale, b.y + 40 * b.scale, side, 0, false, 9000 + this.waveIndex++ * 13);
             e.vx = side * 260; e.vy = -60;
             this.burst(e.x, e.y, e.color, 8, 160);
           }
