@@ -19,7 +19,7 @@ import { DEFAULT_LOADOUT, DUAL_FACTOR, HULLS, type AddonKind, type HullKind, typ
 export const HALF_W = 800, HALF_H = 450;
 
 export type EnemyKind = "drone" | "fighter" | "burster" | "splitter" | "blinker" | "cog" | "rock"
-  | "prism" | "comet" | "gunship" | "jelly" | "worm" | "zapper" | "orbiter" | "node" | "turtlet";
+  | "prism" | "comet" | "gunship" | "jelly" | "worm" | "zapper" | "orbiter" | "node" | "turtlet" | "squid" | "interceptor" | "wasp";
 /** Flight patterns a level can give its enemies (see LevelDef.moves): for fliers zigzag, dive (at where you
  *  were), loop, spiral, stagger (stop and go), sweep (across from the side); for hoverers orbit and strafe. */
 export type Move = "default" | "zigzag" | "dive" | "loop" | "spiral" | "stagger" | "sweep" | "orbit" | "strafe";
@@ -44,10 +44,11 @@ export interface LevelDef {
   formation?: Formation;
 }
 
-export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle";
+export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle" | "kraken" | "mothership" | "hive";
 
 /** Boss attacks: one at a time, each with a warning first. */
-type AttackKind = "volley" | "fan" | "ring" | "spiral" | "missiles" | "mines" | "grid" | "sweep" | "charge" | "punch" | "hatch" | "hide" | "broadside";
+type AttackKind = "volley" | "fan" | "ring" | "spiral" | "missiles" | "mines" | "grid" | "sweep" | "charge" | "punch" | "hatch" | "hide" | "broadside"
+  | "slam" | "swipe" | "ink" | "squids" | "launch" | "turrets" | "cannon" | "gust" | "acid" | "swarm" | "eggs" | "summon";
 const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> = {
   volley: { name: "AIMED VOLLEYS", warn: 0.7, time: 2.6 },
   fan: { name: "SWEEPING FANS", warn: 0.7, time: 2.8 },
@@ -62,6 +63,18 @@ const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> 
   hatch: { name: "BABY TURTLES!", warn: 0.7, time: 2.4 },
   hide: { name: "IN ITS SHELL - INVINCIBLE, SAVE YOUR SHOTS", warn: 0.6, time: 3.2 },
   broadside: { name: "BROADSIDE - GET OUT FROM UNDER IT", warn: 0.6, time: 3.4 },
+  slam: { name: "TENTACLE SLAMS - WATCH THEM RISE", warn: 0.6, time: 3.0 },
+  swipe: { name: "TENTACLE SWEEP - FLY UP!", warn: 1.2, time: 2.8 },
+  ink: { name: "INK - IT BURSTS", warn: 0.6, time: 2.6 },
+  squids: { name: "SQUIDS!", warn: 0.5, time: 2.0 },
+  launch: { name: "INTERCEPTORS LAUNCHING", warn: 0.7, time: 2.0 },
+  turrets: { name: "TURRETS TRACKING YOU", warn: 0.6, time: 2.8 },
+  cannon: { name: "MAIN CANNON - KEEP MOVING", warn: 1.3, time: 3.2 },
+  gust: { name: "WING GUST - FIGHT THE WIND", warn: 0.7, time: 2.8 },
+  acid: { name: "ACID RAIN", warn: 0.6, time: 2.6 },
+  swarm: { name: "WASP SWARM", warn: 0.5, time: 2.0 },
+  eggs: { name: "EGGS - THEY HATCH", warn: 0.6, time: 2.4 },
+  summon: { name: "REINFORCEMENTS", warn: 0.6, time: 1.2 },
 };
 
 /** A boss: a frame and three sections opened in order (a section can be one or two parts), each with its own attacks. */
@@ -75,11 +88,11 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
     name: "FORTRESS", color: 0x8899ff, w: 290, h: 230, tip: "ARMOUR TURNS ROUND EACH PART - SHOOT THROUGH THE GAP",
     outline: () => [polygon(6, 300, 0), polygon(6, 215, 0), vv([[-300, 0], [-215, 0]]), vv([[215, 0], [300, 0]])],
     sections: [
-      { name: "GUN DECK", at: [[0, -150]], r: 92, hp: 100, color: 0xffcc33, attacks: ["volley", "fan"],
+      { name: "GUN DECK", at: [[0, -150]], r: 92, hp: 85, color: 0xffcc33, attacks: ["volley", "fan"],
         shape: (r) => [vv([[-r * 1.4, r * 0.5], [r * 1.4, r * 0.5], [r * 1.1, -r * 0.6], [-r * 1.1, -r * 0.6]]), ...[-0.8, 0, 0.8].map((x) => vv([[x * r, -r * 0.6], [x * r, -r * 1.1]])), circle(r * 0.32, 20)] },
-      { name: "GENERATORS", at: [[-190, 10], [190, 10]], r: 62, hp: 115, color: 0x66ff88, attacks: ["missiles", "ring", "volley"],
+      { name: "GENERATORS", at: [[-190, 10], [190, 10]], r: 62, hp: 100, color: 0x66ff88, attacks: ["missiles", "summon", "ring", "volley"],
         shape: (r) => [circle(r, 32), star(6, r * 0.75, 0.45), circle(r * 0.3, 16)] },
-      { name: "CORE", at: [[0, 60]], r: 84, hp: 170, color: 0xff3355, attacks: ["grid", "spiral", "missiles"],
+      { name: "CORE", at: [[0, 60]], r: 84, hp: 120, color: 0xff3355, attacks: ["grid", "summon", "spiral", "missiles"],
         shape: (r) => [polygon(6, r), polygon(6, r * 0.62), circle(r * 0.28, 20)] },
     ],
   },
@@ -89,7 +102,7 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
     sections: [
       { name: "BOW GUNS", at: [[0, -175]], r: 80, hp: 115, color: 0xffaa33, attacks: ["broadside", "mines"],
         shape: (r) => [vv([[0, -r * 1.2], [r, -r * 0.2], [r * 0.8, r * 0.7], [-r * 0.8, r * 0.7], [-r, -r * 0.2]]), vv([[-r * 0.4, -r * 0.3], [-r * 0.4, -r * 1.3]]), vv([[r * 0.4, -r * 0.3], [r * 0.4, -r * 1.3]])] },
-      { name: "BROADSIDES", at: [[-165, 20], [165, 20]], r: 62, hp: 135, color: 0x33ccff, attacks: ["broadside", "sweep", "mines"],
+      { name: "BROADSIDES", at: [[-165, 20], [165, 20]], r: 62, hp: 135, color: 0x33ccff, attacks: ["broadside", "summon", "sweep", "mines"],
         shape: (r) => [polygon(4, r, 0), circle(r * 0.55, 20), vv([[-r, 0], [r, 0]])] },
       { name: "REACTOR", at: [[0, 150]], r: 82, hp: 190, color: 0xff3355, attacks: ["broadside", "charge", "missiles", "sweep"],
         shape: (r) => [circle(r, 40), polygon(3, r * 0.8), polygon(3, r * 0.8, -Math.PI / 2), circle(r * 0.25, 16)] },
@@ -101,7 +114,7 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
     sections: [
       { name: "PYLONS", at: [[-235, -60], [235, -60]], r: 58, hp: 150, color: 0xaa77ff, attacks: ["ring", "mines"],
         shape: (r) => [polygon(5, r), star(5, r * 0.7, 0.4), circle(r * 0.25, 12)] },
-      { name: "CROWN", at: [[-155, 150], [155, 150]], r: 60, hp: 160, color: 0xffd860, attacks: ["grid", "volley", "ring"],
+      { name: "CROWN", at: [[-155, 150], [155, 150]], r: 60, hp: 160, color: 0xffd860, attacks: ["grid", "summon", "volley", "ring"],
         shape: (r) => [vv([[-r, -r * 0.6], [-r * 0.6, r * 0.8], [-r * 0.2, -r * 0.1], [0, r], [r * 0.2, -r * 0.1], [r * 0.6, r * 0.8], [r, -r * 0.6]]), circle(r * 0.3, 16)] },
       { name: "EYE", at: [[0, 0]], r: 88, hp: 250, color: 0xff3355, attacks: ["sweep", "missiles", "spiral", "grid"],
         shape: (r) => [vv(Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r * 0.55]; })), circle(r * 0.42, 28), circle(r * 0.16, 12)] },
@@ -121,6 +134,60 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
         shape: (r) => [circle(r * 0.8, 24), circle(r * 0.4, 14)] },
       { name: "SHELL", at: [[0, 0]], r: 70, hp: 260, color: 0xff4f9a, attacks: ["hatch", "spiral", "hide", "ring", "hatch"],
         shape: (r) => [circle(r * 0.6, 28), star(8, r * 0.95, 0.5)] },
+    ],
+  },
+  // A sea monster: a pointed mantle with fins, two big eyes, a beak, six tentacles that sway and lash out.
+  kraken: {
+    name: "KRAKEN", color: 0xb070ff, w: 170, h: 220, tip: "TENTACLES LASH AT YOU - WATCH THEM RISE, THEN MOVE",
+    outline: () => [
+      vv(Array.from({ length: 41 }, (_, i) => { const a = (i / 40) * Math.PI * 2, y = 90 + Math.cos(a) * 200; return [Math.sin(a) * 150 * (y > 90 ? 1 - 0.55 * ((y - 90) / 200) : 1), y]; })),
+      vv([[-110, 200], [-175, 250], [-80, 250]]), vv([[110, 200], [175, 250], [80, 250]]),
+      ...[[-60, 210], [40, 245], [70, 170], [-90, 30]].map(([x, y]) => circle(9, 10).map((v) => new THREE.Vector3(v.x + x, v.y + y, 0))),
+    ],
+    sections: [
+      { name: "TENTACLE TIPS", at: [[-120, -285], [-72, -325], [72, -325], [120, -285]], r: 34, hp: 120, color: 0xff70d0, attacks: ["slam", "swipe", "squids", "ink"],
+        shape: (r) => [circle(r * 0.7, 16), star(4, r, 0.4)] },
+      { name: "EYES", at: [[-62, 110], [62, 110]], r: 44, hp: 140, color: 0xffe040, attacks: ["ink", "swipe", "slam", "squids", "ring"],
+        shape: (r) => [circle(r * 0.85, 28), vv([[0, -r * 0.6], [r * 0.18, 0], [0, r * 0.6], [-r * 0.18, 0]])] },
+      { name: "BEAK", at: [[0, -30]], r: 56, hp: 210, color: 0xff4f6a, attacks: ["swipe", "slam", "spiral", "squids", "swipe", "ink"],
+        shape: (r) => [polygon(3, r * 0.85, -Math.PI / 2), polygon(3, r * 0.45, -Math.PI / 2), circle(r * 0.95, 28)] },
+    ],
+  },
+  // A carrier spaceship: a wide hull, a bridge, two hangar bays, four turrets that turn to track you, a main cannon.
+  mothership: {
+    name: "MOTHERSHIP", color: 0x5fd0ff, w: 340, h: 130, tip: "TURRETS TRACK YOU, THE MAIN CANNON SWEEPS - KEEP MOVING",
+    outline: () => [
+      vv([[-340, -30], [-280, -100], [-120, -125], [120, -125], [280, -100], [340, -30], [300, 50], [140, 110], [-140, 110], [-300, 50]]),
+      vv([[-70, 110], [-40, 175], [40, 175], [70, 110]]), vv([[-20, 175], [-20, 215]]), vv([[20, 175], [20, 200]]),
+      vv([[-250, -95], [-150, -95], [-150, -25], [-250, -25]]), vv([[150, -95], [250, -95], [250, -25], [150, -25]]),
+      vv([[-330, -30], [330, -30]]), vv([[-140, 110], [-140, -125]]), vv([[140, 110], [140, -125]]),
+    ],
+    sections: [
+      { name: "HANGARS", at: [[-200, -60], [200, -60]], r: 56, hp: 120, color: 0xffb040, attacks: ["launch", "turrets", "volley"],
+        shape: (r) => [vv([[-r * 0.8, -r * 0.5], [r * 0.8, -r * 0.5], [r * 0.8, r * 0.5], [-r * 0.8, r * 0.5]]), vv([[-r * 0.6, 0], [r * 0.6, 0]]), vv([[0, -r * 0.5], [0, r * 0.5]])] },
+      { name: "TURRETS", at: [[-120, 40], [120, 40], [-285, 10], [285, 10]], r: 34, hp: 140, color: 0x66ff88, attacks: ["turrets", "launch", "cannon"],
+        shape: (r) => [circle(r * 0.6, 16), vv([[-6, r * 0.3], [-6, r * 1.3]]), vv([[6, r * 0.3], [6, r * 1.3]])] },
+      { name: "MAIN CANNON", at: [[0, -80]], r: 64, hp: 210, color: 0xff3355, attacks: ["cannon", "turrets", "launch", "cannon"],
+        shape: (r) => [circle(r * 0.85, 32), circle(r * 0.5, 24), polygon(6, r * 0.3)] },
+    ],
+  },
+  // An insect queen: a striped abdomen full of eggs, a thorax with six legs, flapping wings, a head with mandibles.
+  hive: {
+    name: "HIVE QUEEN", color: 0xffc23a, w: 230, h: 250, tip: "ITS WINGS BLOW YOU SIDEWAYS, ITS EGGS HATCH WASPS",
+    outline: () => [
+      circle(62, 28).map((v) => new THREE.Vector3(v.x, v.y - 40, 0)),
+      ...[-1, 1].flatMap((s) => [vv([[s * 50, -30], [s * 135, 0], [s * 175, -70]]), vv([[s * 55, -55], [s * 140, -60], [s * 165, -140]]), vv([[s * 45, -80], [s * 110, -120], [s * 120, -200]])]),
+      vv([[-18, -195], [-45, -255], [-75, -262]]), vv([[18, -195], [45, -255], [75, -262]]),
+      vv(Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * Math.PI * 2; return [Math.sin(a) * 85, 150 + Math.cos(a) * 125]; })),
+      ...[80, 120, 160, 200, 240].map((y) => { const w = 85 * Math.sqrt(Math.max(0, 1 - ((y - 150) / 125) ** 2)); return vv([[-w, y], [w, y]]); }),
+    ],
+    sections: [
+      { name: "WINGS", at: [[-190, 50], [190, 50]], r: 70, hp: 120, color: 0x99ffee, attacks: ["gust", "acid", "swarm"],
+        shape: (r) => [vv(Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * Math.PI * 2; return [Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.55]; })), vv([[-r * 1.2, 0], [r * 1.2, 0]]), vv([[-r * 0.5, -r * 0.45], [r * 0.6, r * 0.4]])] },
+      { name: "HEAD", at: [[0, -150]], r: 54, hp: 145, color: 0xff4f6a, attacks: ["acid", "gust", "swarm", "eggs"],
+        shape: (r) => [circle(r * 0.85, 28), circle(r * 0.25, 12).map((v) => new THREE.Vector3(v.x - 20, v.y - 6, 0)), circle(r * 0.25, 12).map((v) => new THREE.Vector3(v.x + 20, v.y - 6, 0)), vv([[-18, -r * 0.8], [-30, -r * 1.25], [-8, -r * 1.05]]), vv([[18, -r * 0.8], [30, -r * 1.25], [8, -r * 1.05]])] },
+      { name: "EGG SAC", at: [[0, 165]], r: 72, hp: 210, color: 0xff9a3a, attacks: ["eggs", "swarm", "acid", "gust"],
+        shape: (r) => [circle(r * 0.95, 32), ...[[-25, 10], [22, 28], [0, -28], [32, -14], [-32, -22], [0, 8]].map(([x, y]) => circle(12, 10).map((v) => new THREE.Vector3(v.x + x, v.y + y, 0)))] },
     ],
   },
 };
@@ -155,7 +222,7 @@ export const LEVELS: LevelDef[] = [
   { id: "nt01", name: "1  Clockwork Foundry", group: "NEON THEMES", theme: "Clockwork", music: "House", seed: 101, speed: 22, finish: 16000, startDifficulty: 0,
     tiers: [["drone"], ["splitter"], ["burster"], ["cog"], ["fighter"], ["blinker"]], tunnels: TUNNELS([0.75, 0.6, 0.45, 0.3]), bosses: BOSSES("fortress", "dreadnought", "warden") },
   { id: "nt02", name: "2  Circuit Board", group: "NEON THEMES", theme: "Circuit", music: "Chiptune", seed: 202, speed: 22, finish: 16000, startDifficulty: 0.1,
-    tiers: [["drone"], ["fighter"], ["splitter"], ["blinker"], ["cog"], ["burster"]], tunnels: TUNNELS([0.65, 0.5, 0.35, 0.2]), bosses: BOSSES("dreadnought", "warden", "fortress"),
+    tiers: [["drone"], ["fighter"], ["splitter"], ["blinker"], ["cog"], ["burster"]], tunnels: TUNNELS([0.65, 0.5, 0.35, 0.2]), bosses: BOSSES("dreadnought", "hive", "fortress"),
     moves: { drone: "zigzag", fighter: "zigzag", splitter: "strafe" }, formation: "wall" },
   { id: "nt03", name: "3  Synthwave Sunset", group: "NEON THEMES", theme: "Synthwave", music: "Synthwave", seed: 303, speed: 23, finish: 16000, startDifficulty: 0.2,
     tiers: [["fighter"], ["drone"], ["burster"], ["blinker"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.55, 0.4, 0.25, 0.1]), bosses: BOSSES("warden", "fortress", "dreadnought"),
@@ -164,22 +231,22 @@ export const LEVELS: LevelDef[] = [
     tiers: [["prism", "drone"], ["splitter"], ["blinker"], ["prism", "fighter"], ["burster"], ["cog"]], tunnels: TUNNELS([0.6, 0.45, 0.3, 0.2]), bosses: BOSSES("warden", "dreadnought", "fortress"),
     moves: { drone: "spiral", splitter: "orbit", fighter: "loop" }, formation: "v" },
   { id: "nt05", name: "5  Deep Space", group: "NEON THEMES", theme: "Space", music: "Space", seed: 44, speed: 24, finish: 16000, startDifficulty: 0.3,
-    tiers: [["comet", "rock"], ["drone"], ["comet", "fighter"], ["blinker"], ["splitter"], ["cog"]], tunnels: TUNNELS([0.55, 0.4, 0.3, 0.15]), bosses: BOSSES("fortress", "warden", "dreadnought"),
+    tiers: [["comet", "rock"], ["drone"], ["comet", "fighter"], ["blinker"], ["splitter"], ["cog"]], tunnels: TUNNELS([0.55, 0.4, 0.3, 0.15]), bosses: BOSSES("mothership", "warden", "dreadnought"),
     moves: { drone: "dive", fighter: "dive", blinker: "orbit" }, formation: "column" },
   { id: "nt06", name: "6  Neon City", group: "NEON THEMES", theme: "City", music: "Techno", seed: 99, speed: 24, finish: 16000, startDifficulty: 0.35,
-    tiers: [["gunship", "drone"], ["fighter"], ["gunship", "burster"], ["blinker"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.5, 0.4, 0.25, 0.15]), bosses: BOSSES("dreadnought", "fortress", "warden"),
+    tiers: [["gunship", "drone"], ["fighter"], ["gunship", "burster"], ["blinker"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.5, 0.4, 0.25, 0.15]), bosses: BOSSES("dreadnought", "mothership", "warden"),
     moves: { drone: "stagger", fighter: "stagger", burster: "strafe" }, formation: "wall" },
   { id: "nt07", name: "7  Abyss Ocean", group: "NEON THEMES", theme: "Ocean", music: "Deep", seed: 11, speed: 23, finish: 16000, startDifficulty: 0.4,
-    tiers: [["jelly", "drone"], ["splitter"], ["jelly", "burster"], ["blinker"], ["fighter"], ["cog"]], tunnels: TUNNELS([0.5, 0.35, 0.25, 0.1]), bosses: BOSSES("turtle", "warden", "turtle"),
+    tiers: [["jelly", "drone"], ["splitter"], ["jelly", "burster"], ["blinker"], ["fighter"], ["cog"]], tunnels: TUNNELS([0.5, 0.35, 0.25, 0.1]), bosses: BOSSES("turtle", "kraken", "warden"),
     moves: { drone: "loop", splitter: "orbit", burster: "orbit", fighter: "loop" }, formation: "column" },
   { id: "nt08", name: "8  Pyramid Dunes", group: "NEON THEMES", theme: "Desert", music: "Trance", seed: 77, speed: 25, finish: 16000, startDifficulty: 0.45,
-    tiers: [["worm", "rock"], ["drone"], ["worm", "burster"], ["fighter"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.45, 0.35, 0.2, 0.1]), bosses: BOSSES("fortress", "turtle", "dreadnought"),
+    tiers: [["worm", "rock"], ["drone"], ["worm", "burster"], ["fighter"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.45, 0.35, 0.2, 0.1]), bosses: BOSSES("hive", "turtle", "dreadnought"),
     moves: { drone: "sweep", fighter: "dive", burster: "strafe" }, formation: "column" },
   { id: "nt09", name: "9  Storm Front", group: "NEON THEMES", theme: "Storm", music: "Breakbeat", seed: 66, speed: 26, finish: 16000, startDifficulty: 0.5,
-    tiers: [["zapper", "drone"], ["blinker"], ["zapper", "fighter"], ["splitter"], ["burster"], ["cog"]], tunnels: TUNNELS([0.4, 0.3, 0.2, 0.05]), bosses: BOSSES("dreadnought", "warden", "fortress"),
+    tiers: [["zapper", "drone"], ["blinker"], ["zapper", "fighter"], ["splitter"], ["burster"], ["cog"]], tunnels: TUNNELS([0.4, 0.3, 0.2, 0.05]), bosses: BOSSES("hive", "warden", "fortress"),
     moves: { drone: "zigzag", fighter: "zigzag", splitter: "strafe" }, formation: "pincer" },
   { id: "nt10", name: "10  Rave Reactor", group: "NEON THEMES", theme: "Reactor", music: "Rave", seed: 122, speed: 26, finish: 16000, startDifficulty: 0.55,
-    tiers: [["orbiter", "drone"], ["burster"], ["orbiter", "blinker"], ["fighter"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.4, 0.25, 0.15, 0.05]), bosses: BOSSES("warden", "dreadnought", "fortress"),
+    tiers: [["orbiter", "drone"], ["burster"], ["orbiter", "blinker"], ["fighter"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.4, 0.25, 0.15, 0.05]), bosses: BOSSES("kraken", "mothership", "hive"),
     moves: { drone: "spiral", fighter: "loop", burster: "orbit", blinker: "strafe" }, formation: "v" },
 ];
 
@@ -208,7 +275,7 @@ export function dailyLevel(date = new Date()): LevelDef & { stars: number } {
   const moves: Partial<Record<EnemyKind, Move>> = {};
   for (const k of ["drone", "fighter"] as EnemyKind[]) moves[k] = r.pick(FLY_MOVES);
   for (const k of ["burster", "splitter", "prism", "blinker", "orbiter"] as EnemyKind[]) if (r.chance(0.5)) moves[k] = r.pick(HOVER_MOVES);
-  const bossKinds: BossKind[] = ["fortress", "dreadnought", "warden", "turtle"];
+  const bossKinds: BossKind[] = ["fortress", "dreadnought", "warden", "turtle", "kraken", "mothership", "hive"];
   const bosses = [4600, 8200, 14800].slice(0, stars >= 2 ? 3 : 2).map((at) => ({ at, kind: r.pick(bossKinds) }));
   const simple = [0.75, 0.6, 0.45, 0.3].map((s) => clamp(s - 0.1 * (stars - 1) + r.range(-0.05, 0.05), 0.02, 0.9));
   return {
@@ -218,6 +285,9 @@ export function dailyLevel(date = new Date()): LevelDef & { stars: number } {
   };
 }
 LEVELS.push(dailyLevel());
+
+/** The kraken's sweep comes through everything below this height: fly above it. */
+const SWIPE_TOP = -110;
 
 const hitMats = new Map<number, LineMaterial>();
 function hitMat(c: number) {
@@ -230,7 +300,9 @@ interface Shot { x: number; y: number; vx: number; vy: number; r: number; color:
   /** Enemies it can still go through, and those it already hit; a missile's blast radius. */
   pierce?: number; hitRefs?: Set<object>; blast?: number;
   /** Enemy shots: a homing missile's turn rate (it can be shot down); a mine's fuse (it bursts into a ring). */
-  homing?: number; fuse?: number }
+  homing?: number; fuse?: number;
+  /** Falls (acid); what it is when its fuse runs out (ink bursts purple, an egg hatches a wasp). */
+  grav?: number; look?: "ink" | "egg" }
 interface Enemy {
   kind: EnemyKind; obj: THREE.Group; mats: LineMaterial[]; color: THREE.Color; rng: Rng;
   x: number; y: number; sx: number; sy: number; age: number; hp: number; maxHp: number; r: number; score: number;
@@ -241,6 +313,8 @@ interface Enemy {
   move: Move; tx: number; link: Enemy | null;
   /** Velocity, for kinds that steer themselves (tiny turtles). */
   vx: number; vy: number;
+  /** How fast it flies its path (slower early in a run, full speed from about the third danger level). */
+  pace: number;
 }
 /** A wave: destroy every member (fragments too) for a bonus; one getting away spoils it. */
 interface WaveGroup { alive: number; value: number; spoiled: boolean }
@@ -250,6 +324,8 @@ interface Beam { obj: THREE.Group; glow: THREE.Mesh; core: THREE.Mesh; x: number
 interface BossPart { kind: "turret" | "engine" | "generator" | "core"; label: string; ox: number; oy: number; r: number; hp: number; maxHp: number; stage: number; obj: THREE.Group; mat: LineMaterial; shieldMat: LineMaterial; shield: THREE.Object3D; alive: boolean; fireT: number;
   /** Punching feet (turtle): where the foot rests, its arm, and the punch under way (time, direction, reach). */
   bx?: number; by?: number; arm?: THREE.Object3D; punchT?: number; pdx?: number; pdy?: number; reach?: number;
+  /** Kraken: the tentacle this part is the tip of. */
+  tent?: number;
   /** The yellow target marker on open parts; fortress armour (its gap's angle); damage waiting to pop up. */
   reticle?: THREE.Object3D; armor?: THREE.Object3D; armorA?: number; acc?: number; popT?: number;
   /** Where it sits in the boss (before the boss tilts); ox / oy are the tilted offsets that hits use. */
@@ -258,8 +334,16 @@ interface Boss { kind: BossKind; name: string; x: number; y: number; sx: number;
   attack: BossAttack | null; attackIndex: number; nextAttack: number; charge: { t: number; x0: number; tx: number; ty: number } | null; beams: Beam[];
   /** Turtle: how far head and feet are pulled in (0..1), whether it is hidden in its shell (invincible), its head. */
   tuck: number; hidden: boolean; head: THREE.Object3D | null;
+  /** Kraken tentacles (base, length, sway, a strike under way and its target, the tip); hive queen's goal
+   *  (where it darts next, and when); the wind its wings blow. */
+  tents: { obj: THREE.Object3D; bx: number; by: number; len: number; ph: number; side: number; strike: { t: number; tx: number; ty: number } | null; tip: [number, number] }[];
+  goal: [number, number, number]; wind: number;
+  /** Kraken sweep: which tentacle, where its end is now (world), the red danger band shown meanwhile. */
+  swipe: { tent: number; x: number; y: number } | null; zone: THREE.Mesh | null;
   /** Dreadnought passes (time into the pass, direction); Warden ring spin; boss-owned materials. */
   passT: number; passDir: number; spin: number; mats: LineMaterial[];
+  /** Rage: 0 at first, +1 every 45 s from 90 s into the fight (up to 4): harder hits, quicker attacks. */
+  rage: number;
   /** Smooth motion: velocity (a spring follows the target) and how far it banks. */
   vx: number; vy: number; bank: number }
 interface Spark { pos: THREE.Vector3; vel: THREE.Vector3; life: number; max: number; color: THREE.Color }
@@ -294,13 +378,13 @@ interface Wave { obj: LineSegments2; mat: LineMaterial; x: number; y: number; r:
 interface Coin { x: number; y: number; vx: number; vy: number; v: number; age: number }
 /** Coins dropped per enemy kind (splitter fragments drop 5). */
 const COIN_VALUE: Record<EnemyKind, number> = { drone: 5, rock: 5, splitter: 10, fighter: 15, burster: 20, blinker: 25, cog: 100,
-  prism: 20, comet: 10, gunship: 30, jelly: 15, worm: 10, zapper: 20, orbiter: 40, node: 5, turtlet: 5 };
+  prism: 20, comet: 10, gunship: 30, jelly: 15, worm: 10, zapper: 20, orbiter: 40, node: 5, turtlet: 5, squid: 5, interceptor: 5, wasp: 5 };
 /** Flight patterns as the gallery names them. */
 const MOVE_NAME: Record<Move, string> = { default: "STANDARD", zigzag: "ZIGZAG", dive: "DIVES AT YOU", loop: "LOOPS", spiral: "SPIRALS", stagger: "STOP AND GO", sweep: "SWEEPS ACROSS", orbit: "CIRCLES IN PLACE", strafe: "WIDE STRAFES" };
 /** Plural names for messages. */
 const PLURAL: Partial<Record<EnemyKind, string>> = { cog: "GIANT COGS", jelly: "JELLIES", node: "ORBIT NODES", turtlet: "TINY TURTLES" };
 /** Kinds that keep their facing (no tumbling). */
-const STEADY = new Set<EnemyKind>(["comet", "gunship", "worm", "jelly", "turtlet"]);
+const STEADY = new Set<EnemyKind>(["comet", "gunship", "worm", "jelly", "turtlet", "squid", "interceptor", "wasp"]);
 const MAX_COINS = 300;
 /** Aim assist: shots and the laser lean toward an enemy at most this far off straight ahead. */
 const AIM_CONE = (10 * Math.PI) / 180;
@@ -1002,7 +1086,7 @@ export class Game {
       case "comet": {
         color = 0xffdd88; const m = M(color, 3);
         g.add(polylines([circle(20, 16)], true, m), polylines([vv([[-14, 6], [-30, 90]]), vv([[0, 20], [0, 120]]), vv([[14, 6], [30, 90]])], false, M(color, 2, 1.6)));
-        g.rotation.z = Math.atan2(side * 560, 900); r = 30; hp = 5; score = 90; fireMin = 99; fireMax = 99; break;
+        g.rotation.z = Math.atan2(side * 440, 700); r = 30; hp = 5; score = 90; fireMin = 99; fireMax = 99; break;
       }
       case "gunship": {
         color = 0xff3366;
@@ -1027,6 +1111,18 @@ export class Game {
         r = 34; hp = 9; score = 220; fireMin = 1.4; fireMax = 2; spin = 2; break;
       }
       case "orbiter": color = 0x66ff66; g.add(polylines([circle(44, 32), polygon(8, 30), circle(12, 12)], true, M(color, 3))); r = 44; hp = 26; score = 400; fireMin = 1.6; fireMax = 2.1; spin = 1; break;
+      case "squid": {
+        color = 0xc070ff; const m = M(color, 2.4);
+        g.add(polylines([vv([[0, 24], [12, 2], [9, -8], [-9, -8], [-12, 2]])], true, m), polylines([-1, -0.35, 0.35, 1].map((t) => vv([[t * 8, -8], [t * 10 + 3, -18], [t * 12 - 2, -30]])), false, M(color, 1.8, 1.8)));
+        r = 20; hp = 4; score = 50; fireMin = 99; fireMax = 99; break;
+      }
+      case "interceptor": color = 0x5fd0ff; g.add(polylines([vv([[0, 24], [17, -12], [0, -4], [-17, -12]])], true, M(color, 2.6))); r = 20; hp = 5; score = 70; fireMin = 1.0; fireMax = 1.5; break;
+      case "wasp": {
+        color = 0xffc23a; const m = M(color, 2.4);
+        g.add(polylines([vv(Array.from({ length: 13 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return [Math.cos(a) * 9, Math.sin(a) * 15]; }))], true, m),
+          polylines([vv([[-9, 2], [9, 2]]), vv([[-8, -5], [8, -5]]), vv([[0, -15], [0, -24]]), vv([[-5, 6], [-22, 16], [-8, 0]]), vv([[5, 6], [22, 16], [8, 0]])], false, m));
+        r = 18; hp = 4; score = 60; fireMin = 99; fireMax = 99; break;
+      }
       case "turtlet": {
         // A tiny turtle (head forward along +y): shell with spokes, a head, four feet, a pointed tail.
         color = rng.pick([0xff5fa8, 0xa070ff, 0x33d6e0]); const m = M(color, 2.2);
@@ -1051,6 +1147,7 @@ export class Game {
       burst: 0, burstT: 0, side, param, spin: spin * (rng.chance(0.5) ? 1 : -1), dying: 0, blinkT: 1.5, ox: 0, oy: 0, fragment,
       group: this.currentGroup, counted: false,
       move: fragment ? "default" : this.demo ? this.demoMove : this.level.moves?.[kind] ?? "default", tx: this.sx, link: null, vx: 0, vy: 0,
+      pace: clamp(0.72 + 0.11 * this.minutesIn, 0.72, 1) * (this.level.gentle ? 0.9 : 1),
     };
     const wg = this.groups.get(this.currentGroup);
     if (wg) wg.alive++;
@@ -1067,17 +1164,17 @@ export class Game {
     // The level's flight pattern for this kind (fliers).
     switch (e.move) {
       case "zigzag": { const ph = (t * 0.7) % 1; return [e.side * 330 * k * (4 * Math.abs(ph - 0.5) - 1), -560 * k * t]; }
-      case "dive": { const f = clamp((t - 0.7) / 1.1, 0, 1); return [(e.tx - e.sx) * f * f * (3 - 2 * f), -(360 * Math.min(t, 0.7) + 1000 * Math.max(0, t - 0.7)) * k]; }
+      case "dive": { const f = clamp((t - 0.7) / 1.3, 0, 1); return [(e.tx - e.sx) * f * f * (3 - 2 * f), -(360 * Math.min(t, 0.7) + 780 * Math.max(0, t - 0.7)) * k]; }
       case "loop": return [e.side * 200 * k * Math.sin(t * 2.6), (-430 * t + 200 * Math.cos(t * 2.6) - 200) * k];
       case "spiral": { const rr = 40 + 120 * t, a = e.side * t * 3; return [Math.cos(a) * rr * k, (-300 * t + Math.sin(a) * rr) * k]; }
-      case "stagger": { const n = Math.floor(t / 0.9), f = Math.min(1, (t % 0.9) / 0.45); return [e.side * 170 * k * Math.sin((n + f) * 1.9), -1100 * k * 0.45 * (n + f)]; }
-      case "sweep": return [e.side * 760 * k * t, (-150 * t - 40 * Math.sin(t * 4)) * k];
+      case "stagger": { const n = Math.floor(t / 0.9), f = Math.min(1, (t % 0.9) / 0.45); return [e.side * 170 * k * Math.sin((n + f) * 1.9), -880 * k * 0.45 * (n + f)]; }
+      case "sweep": return [e.side * 640 * k * t, (-150 * t - 40 * Math.sin(t * 4)) * k];
     }
     switch (e.kind) {
-      case "comet": return [e.side * 560 * k * t, -900 * k * t];
+      case "comet": return [e.side * 440 * k * t, -700 * k * t];
       case "jelly": return [e.side * 140 * k * Math.sin(t * 0.8), -k * (170 * t - 45 * Math.sin(t * 3.2))];
       case "worm": return [e.side * 340 * k * Math.sin(t * 1.6), -400 * k * t];
-      case "zapper": { const ph = (t * 1.2) % 1; return [e.side * 380 * k * (4 * Math.abs(ph - 0.5) - 1), -500 * k * t]; }
+      case "zapper": { const ph = (t * 1.0) % 1; return [e.side * 340 * k * (4 * Math.abs(ph - 0.5) - 1), -430 * k * t]; }
       case "gunship": {
         // In from the side, strafes along the top for about 8 s, then dives away.
         const In = 1.8, f = Math.min(t, In) / In;
@@ -1113,7 +1210,27 @@ export class Game {
         continue;
       }
       e.age += dt;
-      if (e.kind === "turtlet") {
+      const steer = (tx: number, ty: number, sp: number, rate: number) => { const dx = tx - e.x, dy = ty - e.y, l = Math.hypot(dx, dy) || 1, q = 1 - Math.exp(-dt * rate); e.vx += ((dx / l) * sp - e.vx) * q; e.vy += ((dy / l) * sp - e.vy) * q; };
+      const hunt = e.age < 8 && this.dead <= 0;
+      if (e.kind === "squid") {
+        // Jets: a push toward you every 0.9 s, then it glides and slows.
+        if (e.age >= e.tx) { e.tx = e.age + 0.9; const dx = (hunt ? this.sx : e.x) - e.x, dy = (hunt ? this.sy + 40 : -HALF_H - 400) - e.y, l = Math.hypot(dx, dy) || 1, sp = this.shotSpeed(440); e.vx = (dx / l) * sp; e.vy = (dy / l) * sp; }
+        const drag = Math.exp(-dt * 2.4); e.vx *= drag; e.vy *= drag;
+        e.x += e.vx * dt; e.y += e.vy * dt;
+        e.obj.rotation.z = Math.atan2(-e.vx, e.vy);
+      } else if (e.kind === "interceptor") {
+        // Circles above you, firing, then climbs away.
+        if (e.age < 9) steer(this.sx + 280 * Math.cos(e.age * 1.4 + e.param), this.sy + 260 + 40 * Math.sin(e.age * 2.3), this.shotSpeed(380), 2.6);
+        else steer(e.x, HALF_H + 500, this.shotSpeed(420), 2);
+        e.x += e.vx * dt; e.y += e.vy * dt;
+        e.obj.rotation.z = Math.atan2(-e.vx, e.vy);
+      } else if (e.kind === "wasp") {
+        // Circles round you, then dives straight at where you were.
+        if (e.age < 2.6 && hunt) { const a = e.age * 2.4 + e.param; steer(this.sx + Math.cos(a) * 190, this.sy + Math.sin(a) * 190, this.shotSpeed(400), 4); e.ox = 0; }
+        else { if (e.ox === 0) { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; e.ox = dx / l; e.oy = dy / l; } const sp = this.shotSpeed(560); e.vx = e.ox * sp; e.vy = e.oy * sp; }
+        e.x += e.vx * dt; e.y += e.vy * dt;
+        e.obj.rotation.z = Math.atan2(-e.vx, e.vy);
+      } else if (e.kind === "turtlet") {
         const sp = this.shotSpeed(230), chase = e.age < 7 && this.dead <= 0;
         const dx = (chase ? this.sx : e.x) - e.x, dy = (chase ? this.sy : -HALF_H - 400) - e.y, l = Math.hypot(dx, dy) || 1, q = 1 - Math.exp(-dt * 2.2);
         e.vx += ((dx / l) * sp - e.vx) * q; e.vy += ((dy / l) * sp - e.vy) * q;
@@ -1125,7 +1242,7 @@ export class Game {
         if (L && L.dying <= 0 && this.enemies.includes(L)) { const a = e.age * 1.7 + e.param; e.x = L.x + Math.cos(a) * 100; e.y = L.y + Math.sin(a) * 100; e.sx = e.x; e.sy = e.y; e.tx = e.age; }
         else { e.link = null; e.x = e.sx + e.side * 120 * (e.age - e.tx); e.y = e.sy - 260 * (e.age - e.tx); }
       } else {
-        const [px, py] = this.path(e, e.age);
+        const [px, py] = this.path(e, e.age * e.pace);
         e.x = e.sx + px + e.ox; e.y = e.sy + py + e.oy;
       }
       e.obj.position.set(e.x, e.y, 0);
@@ -1134,7 +1251,7 @@ export class Game {
       else if (e.kind === "jelly") e.obj.scale.set(1 + 0.12 * Math.sin(T * 3.2), 1 - 0.1 * Math.sin(T * 3.2), 1);
       else if (!STEADY.has(e.kind)) e.obj.rotation.set(Math.sin(T * 1.7) * 0.5, Math.cos(T * 1.3) * 0.55, T * e.spin);
       if (e.y < -HALF_H - 200 || e.y > HALF_H + 900 || Math.abs(e.x) > HALF_W + 600) { this.remove(e); continue; }
-      if (this.dead <= 0 && Math.hypot(e.x - this.sx, e.y - this.sy) < e.r + this.ramR) { this.hurt(e.kind === "cog" ? 40 : e.kind === "turtlet" ? 12 : 30); if (e.kind !== "cog") this.kill(e, false); continue; }
+      if (this.dead <= 0 && Math.hypot(e.x - this.sx, e.y - this.sy) < e.r + this.ramR) { this.hurt(e.kind === "cog" ? 40 : ["turtlet", "squid", "wasp", "interceptor"].includes(e.kind) ? 12 : 30); if (e.kind !== "cog") this.kill(e, false); continue; }
       this.enemyFire(e, dt);
     }
   }
@@ -1182,6 +1299,7 @@ export class Game {
       // Zapper: a bolt, five fast shots in a line straight down.
       case "zapper": for (let i = 0; i < 5; i++) this.eshots.push({ x: e.x, y: e.y - 30 - i * 34, vx: 0, vy: -this.shotSpeed(780), r: 7, color: new THREE.Color(2.4, 2.4, 0.6), dmg: 10, life: 4 }); sfx("lightning", e.x / HALF_W, 0.25); break;
       case "orbiter": this.fireShots(e, ax, ay, 3, 12, 480, new THREE.Color(0.6, 2.4, 0.8), 9); break;
+      case "interceptor": if (e.age < 9) this.fireShots(e, ax, ay, 1, 0, 540, new THREE.Color(0.5, 1.8, 2.4), 8); break;
     }
   }
 
@@ -1344,7 +1462,7 @@ export class Game {
     }
     this.root.add(frame);
     this.boss = { kind, name: def.name, x: 0, y: HALF_H + 380, sx: 0, age: 0, parts, stage: 0, frame, frameMat, rng, spiral: 0, leaving: false,
-      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0 };
+      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0, rage: 0, tents: [], goal: [0, 0, 0], wind: 0, swipe: null, zone: null };
     this.boss.head = head;
     // Target markers on every part (shown on the open ones), and the fortress's turning armour.
     const retMat = lineMaterial(0xffee55, 2.5, 1.8), armMat = lineMaterial(0x99aaff, 5, 1.6);
@@ -1359,7 +1477,14 @@ export class Game {
         p.armor = polylines([arc], false, armMat); p.armorA = -Math.PI / 2 + rng.range(-1, 1); p.armor.visible = false; p.obj.add(p.armor);
       }
     }
-    if (kind === "dreadnought") { this.boss.passDir = rng.chance(0.5) ? 1 : -1; this.boss.x = -this.boss.passDir * (HALF_W + 420); this.boss.y = HALF_H - 250; }
+    if (kind === "dreadnought") this.boss.passDir = rng.chance(0.5) ? 1 : -1;
+    if (kind === "kraken") {
+      const tm = lineMaterial(0xc070ff, 5, 1.5); this.boss.mats.push(tm);
+      const bases = [-120, -72, -24, 24, 72, 120], lens = [200, 240, 270, 270, 240, 200];
+      this.boss.tents = bases.map((bx, i) => { const obj = polylines([vv([[0, 0], [0, -1]])], false, tm); frame.add(obj); return { obj, bx, by: -85, len: lens[i], ph: i * 1.3, side: Math.sign(bx), strike: null, tip: [bx, -85 - lens[i]] as [number, number] }; });
+      const tips = [0, 1, 4, 5];
+      parts.filter((p) => p.label === "TENTACLE TIPS").forEach((p, i) => { p.tent = tips[i]; });
+    }
     this.refreshShields();
     this.say(`BOSS: ${def.name}  -  ${def.tip}`, 3.5);
     sfx("warning", 0, 1);
@@ -1382,8 +1507,10 @@ export class Game {
     const b = this.boss;
     if (!b) return "";
     const open = b.parts.find((p) => p.alive && p.stage === b.stage);
-    return `${b.name}  -  ${open ? open.label : ""}  (${b.stage + 1}/3)`;
+    return `${b.name}  -  ${open ? open.label : ""}  (${b.stage + 1}/3)` + (b.rage ? `   ENRAGED x${b.rage}` : "");
   }
+  /** How much harder an enraged boss hits (+30% per rage level). */
+  get rageMul() { return 1 + 0.3 * (this.boss?.rage ?? 0); }
 
   private hitPart(p: BossPart, dmg: number, x: number, y: number, quiet = false, w: WeaponKind = "pulse") {
     const b = this.boss!;
@@ -1394,7 +1521,7 @@ export class Game {
     if (p.armor && p.armorA !== undefined) {
       let d = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)) - p.armorA;
       while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-      if (Math.abs(d) > 0.9) {
+      if (Math.abs(d) > 1.0) {
         if (show) { const a = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)); this.burst(b.x + p.ox + Math.cos(a) * (p.r + 10), b.y + p.oy + Math.sin(a) * (p.r + 10), new THREE.Color(0.8, 0.9, 2.2), 5, 220); sfx("shield", x / HALF_W, 0.2, 1.8); this.pop(b.x + p.ox, b.y + p.oy + p.r, "ARMOUR", "#9ab"); }
         return;
       }
@@ -1476,7 +1603,9 @@ export class Game {
     if (!b) return;
     b.age += dt;
     this.bigFight = 1;
-    if (b.age > 180) b.leaving = true;
+    // Bosses don't leave: the longer a fight lasts, the angrier they get.
+    const rage = this.demo ? 0 : Math.min(4, Math.max(0, Math.floor((b.age - 90) / 45) + 1));
+    if (rage > b.rage) { b.rage = rage; this.say(rage === 1 ? `${b.name} IS ENRAGED - IT HITS HARDER` : `${b.name} RAGE x${rage}`, 2.5); sfx("warning", 0, 1, 0.8); this.flash = Math.max(this.flash, 0.25); }
     // Movement: in, then a sway that gets wider and quicker with each section; a charge overrides it.
     const st = b.stage, home = HALF_H - (this.demo ? 300 : 250);
     const cx = this.demo ? DEMO_X : 0, sway = (this.demo ? 90 : [200, 300, 360][st] ?? 300);
@@ -1486,6 +1615,13 @@ export class Game {
     if (b.kind === "fortress") { tx = cx + wave(85, 0.33, 0.8, 0); ty = home + 10 + wave(22, 0.55, 1.3, 1); }  // anchored, but floating heavily
     else if (b.kind === "warden") { tx = cx + 90 * Math.sin(T * 0.27); ty = home - 30 + 32 * Math.sin(T * 0.54); }  // a slow figure of eight
     else if (b.kind === "turtle") { tx = cx + Math.sin(T * 0.22) * sway * 0.8 + wave(25, 0.9, 1.7, 2); ty = home - Math.abs(Math.sin(T * 1.4)) * 18; }  // a crawl that bobs with each step
+    else if (b.kind === "kraken") { tx = cx + (this.demo ? 60 : 150) * Math.sin(T * 0.25); ty = home + 30 + 28 * Math.sin(T * 0.8) + 10 * Math.sin(T * 2.1); }  // drifting, pulsing like a swimmer
+    else if (b.kind === "mothership") { tx = cx + (this.demo ? 80 : 230) * Math.sin(T * 0.17); ty = home + 20 + 8 * Math.sin(T * 0.5); }  // a slow, heavy glide
+    else if (b.kind === "hive") {
+      // Darts: a new spot every couple of seconds, with an insect's quick jitter.
+      if (T >= b.goal[2]) b.goal = [cx + b.rng.range(-1, 1) * (this.demo ? 70 : 220), home + b.rng.range(-30, 25), T + b.rng.range(2.2, 3.2)];
+      tx = b.goal[0] + Math.sin(T * 13) * 5; ty = b.goal[1] + Math.sin(T * 17) * 4;
+    }
     else tx += wave(30, 0.5, 1.1, 3);
     if (b.leaving) ty = HALF_H + 600;
     if (b.kind === "warden") {
@@ -1515,7 +1651,7 @@ export class Game {
     } else if (b.kind === "dreadnought" && !b.leaving) {
       // Passes: across the screen from one side to the other, then back the other way after a short pause.
       b.passT += dt;
-      const P = this.demo ? 5 : 6.5, gap = 1.2, f = clamp(b.passT / P, 0, 1), e = f * f * (3 - 2 * f), far = HALF_W + 420;
+      const P = this.demo ? 4 : 5.5, gap = 0.9, f = clamp(b.passT / P, 0, 1), e = f * f * (3 - 2 * f), far = this.demo ? 260 : HALF_W - 230;  // stays on screen
       const nx = (this.demo ? cx : 0) + b.passDir * (-far + 2 * far * e);
       b.vx = (nx - b.x) / Math.max(dt, 1e-4); b.x = nx;
       // A long rolling wave up and down as it crosses.
@@ -1523,7 +1659,7 @@ export class Game {
       if (b.passT > P + gap) { b.passT = 0; b.passDir = -b.passDir; }
     } else {
       // A spring follows the target: eases in, overshoots a touch, settles - it sways rather than slides.
-      const k = b.leaving ? 2.2 : 3.2, damp = 2.5;
+      const k = b.leaving ? 2.2 : b.kind === "hive" ? 7 : b.kind === "mothership" ? 1.6 : 3.2, damp = b.kind === "hive" ? 4.2 : 2.5;
       b.vx += ((tx - b.x) * k - b.vx * damp) * dt;
       b.vy += ((ty - b.y) * k - b.vy * damp) * dt;
       b.x += b.vx * dt; b.y += b.vy * dt;
@@ -1531,25 +1667,33 @@ export class Game {
     b.frame.position.set(b.x, b.y, 0);
     // It banks into its movement; the turtle waddles, the fortress rocks a little.
     b.bank += (clamp(-b.vx / 1600, -0.13, 0.13) - b.bank) * (1 - Math.exp(-dt * 3));
-    const extra = b.kind === "turtle" ? Math.sin(T * 2.8) * 0.05 : b.kind === "fortress" ? Math.sin(T * 0.7) * 0.025 : b.kind === "warden" ? b.spin : 0;
+    const extra = b.kind === "turtle" ? Math.sin(T * 2.8) * 0.05 : b.kind === "fortress" ? Math.sin(T * 0.7) * 0.025 : b.kind === "warden" ? b.spin : b.kind === "kraken" ? Math.sin(T * 0.6) * 0.06 : b.kind === "hive" ? Math.sin(T * 9) * 0.02 : 0;
     const R = b.bank + extra;
     b.frame.rotation.z = R;
     for (const p of b.parts) if ((p.punchT ?? -1) >= 0) this.updatePunch(b, p, dt);
     if (b.kind === "turtle") this.updateTuck(b, dt);
+    if (b.kind === "kraken") this.updateTentacles(b, dt, R);
+    if (b.kind === "hive") for (const p of b.parts) if (p.label === "WINGS") p.obj.scale.set(1, 0.45 + 0.55 * Math.abs(Math.sin(T * 15)), 1);  // buzzing wings
+    if (b.kind === "mothership") for (const p of b.parts) if (p.label === "TURRETS" && p.alive) p.obj.rotation.z = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)) - Math.PI / 2 - R;  // turrets track you
+    if (b.kind === "hive" && b.attack?.kind === "gust" && b.attack.phase === "fire") {
+      // The wind pushes your ship sideways; streaks show which way.
+      if (this.dead <= 0) this.sx = clamp(this.sx + b.wind * this.shotSpeed(250) * dt, -HALF_W + 50, HALF_W - 50);
+      for (let i = 0; i < 3; i++) this.spark(-b.wind * HALF_W * Math.random(), (Math.random() * 2 - 1) * HALF_H, b.wind * 1100, 0, 0.35, new THREE.Color(0.8, 1.6, 1.5));
+    }
+    if (b.rage > 0) b.frameMat.color.set(BOSS_DEFS[b.kind].color).lerp(new THREE.Color(0xff2020), 0.45 + 0.1 * b.rage + 0.15 * Math.sin(T * (5 + b.rage))).multiplyScalar(1.6);
     // Parts sit where they are in the boss; hits use the same spots, tilted with it.
     const cr = Math.cos(R), sr = Math.sin(R);
     for (const p of b.parts) { const lx = p.lx ?? p.ox, ly = p.ly ?? p.oy; p.obj.position.set(lx, ly, 1); p.ox = lx * cr - ly * sr; p.oy = lx * sr + ly * cr; }
     if (b.leaving && b.y > HALF_H + 520) { this.say("THE BOSS GOT AWAY"); this.removeBoss(); return; }
     // Bumping into it hurts.
-    if (this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h) this.hurt(35);
+    if (this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h) this.hurt(35 * this.rageMul);
     this.updateBeams(dt);
     if (b.y > HALF_H - 40 || b.leaving) { this.endAttack(b); return; }
     // The attack cycle.
-    const pace = (this.level.gentle?.fire ?? 1) * Math.max(0.7, 1 - 0.2 * this.difficulty);
+    const pace = (this.level.gentle?.fire ?? 1) * Math.max(0.7, 1 - 0.2 * this.difficulty) * (1 - 0.08 * b.rage);
     if (!b.attack) {
       b.nextAttack -= dt;
       if (b.nextAttack > 0) return;
-      if (b.kind === "dreadnought" && Math.abs(b.x - cx) > HALF_W - 150) return;  // off screen between passes
       const list = BOSS_DEFS[b.kind].sections[st].attacks;
       const kind = list[b.attackIndex++ % list.length];
       const a = ATTACKS[kind];
@@ -1563,12 +1707,60 @@ export class Game {
     if (at.phase === "warn") {
       // The open section flashes while the warning is up.
       for (const p of b.parts) if (p.alive && p.stage === st) p.obj.scale.setScalar(1 + 0.05 * Math.abs(Math.sin(b.age * 18)));
+      if (b.zone) (b.zone.material as THREE.MeshBasicMaterial).opacity = 0.12 + 0.14 * Math.abs(Math.sin(b.age * 9));
       if (at.t <= 0) { at.phase = "fire"; at.t = ATTACKS[at.kind].time; at.step = 0; this.fireStart(b, at); }
       return;
     }
     for (const p of b.parts) p.obj.scale.setScalar(1);
+    const n0 = this.eshots.length;
     this.fireAttack(b, at, dt, pace);
-    if (at.t <= 0) { this.endAttack(b); b.nextAttack = (this.level.gentle ? 2.6 : 1.7) * Math.max(0.75, 1 - 0.15 * this.difficulty); }
+    if (b.rage > 0) for (let i = n0; i < this.eshots.length; i++) { const s = this.eshots[i]; s.dmg *= this.rageMul; s.color.lerp(new THREE.Color(2.6, 0.3, 0.3), 0.5); }  // enraged shots hit harder (and glow red)
+    if (at.t <= 0) { this.endAttack(b); b.nextAttack = (this.level.gentle ? 2.6 : 1.7) * Math.max(0.75, 1 - 0.15 * this.difficulty) * (1 - 0.12 * b.rage); }
+  }
+
+  /** Kraken: each tentacle sways from its base; a striking one rises (wind-up), lashes out to where you
+   *  were, holds and pulls back - its tip and the end of it hurt. The tip parts ride on the tentacle ends. */
+  private updateTentacles(b: Boss, dt: number, R: number) {
+    const T = b.age, N = 14, cr = Math.cos(R), sr = Math.sin(R);
+    for (const tn of b.tents) {
+      let k = 0, lift = 0;
+      if (tn.strike) {
+        const s = tn.strike; s.t += dt;
+        lift = s.t < 0.4 ? s.t / 0.4 : Math.max(0, 1 - (s.t - 0.4) / 0.15);
+        k = s.t < 0.4 ? 0 : s.t < 0.58 ? (s.t - 0.4) / 0.18 : s.t < 0.9 ? 1 : Math.max(0, 1 - (s.t - 0.9) / 0.5);
+        if (s.t >= 1.4) tn.strike = null;
+      }
+      const pairs: number[] = [];
+      let px = tn.bx, py = tn.by;
+      for (let j = 1; j <= N; j++) {
+        const s = j / N;
+        let x = tn.bx + tn.side * 40 * s + Math.sin(T * 1.4 + tn.ph + s * 3.2) * 45 * s;
+        let y = tn.by - tn.len * s + Math.cos(T * 1.1 + tn.ph + s * 2) * 12 * s + lift * 90 * s * s;
+        if (b.swipe && b.tents[b.swipe.tent] === tn) {
+          // Sweeping: the tentacle reaches down to its end, which sweeps along the bottom of the screen.
+          const dx = b.swipe.x - b.x, dy = b.swipe.y - b.y, lx = dx * cr + dy * sr, ly = -dx * sr + dy * cr;
+          x = tn.bx + (lx - tn.bx) * s + Math.sin(s * Math.PI) * 60 * tn.side; y = tn.by + (ly - tn.by) * s;
+        } else if (tn.strike && k > 0) { const sx = tn.bx + (tn.strike.tx - tn.bx) * s + Math.sin(s * Math.PI) * 30 * tn.side, sy = tn.by + (tn.strike.ty - tn.by) * s; x += (sx - x) * k; y += (sy - y) * k; }
+        pairs.push(px, py, 0.5, x, y, 0.5);
+        px = x; py = y;
+        // The last part of a lashing tentacle hurts.
+        if (tn.strike && k > 0.6 && s > 0.6 && this.dead <= 0) { const wx = b.x + x * cr - y * sr, wy = b.y + x * sr + y * cr; if (Math.hypot(this.sx - wx, this.sy - wy) < 24 + this.hitR) this.hurt(22 * this.rageMul); }
+      }
+      tn.tip = [px, py];
+      (tn.obj as unknown as { geometry: { setPositions(a: number[]): void } }).geometry.setPositions(pairs);
+    }
+    for (const p of b.parts) if (p.tent !== undefined) { p.lx = b.tents[p.tent].tip[0]; p.ly = b.tents[p.tent].tip[1]; }
+  }
+  /** Start a tentacle strike at where you are now. */
+  private strike(b: Boss) {
+    const free = b.tents.filter((t) => !t.strike);
+    if (!free.length) return;
+    const R = b.frame.rotation.z, dx = this.sx - b.x, dy = this.sy - b.y;
+    let tx = dx * Math.cos(R) + dy * Math.sin(R), ty = -dx * Math.sin(R) + dy * Math.cos(R);
+    const l = Math.hypot(tx, ty), max = 640; if (l > max) { tx *= max / l; ty *= max / l; }
+    const tn = free.reduce((a, c) => (Math.abs(c.bx - tx) < Math.abs(a.bx - tx) ? c : a));
+    tn.strike = { t: 0, tx, ty };
+    sfx("warning", b.x / HALF_W, 0.3, 1.6);
   }
 
   /** Turtle hiding: head and feet pull into the shell, which glows blue; while hidden nothing hurts it. */
@@ -1601,8 +1793,20 @@ export class Game {
     p.lx = p.bx! + p.pdx! * ext; p.ly = p.by! + p.pdy! * ext;
     const L = Math.max(0, ext);
     if (p.arm) { p.arm.visible = p.alive && L > 8; p.arm.position.set(p.bx!, p.by!, 0.5); p.arm.rotation.z = Math.atan2(-p.pdx!, p.pdy!); p.arm.scale.set(1, L, 1); }
-    if (p.alive && ext > 0 && this.dead <= 0 && Math.hypot(this.sx - (b.x + p.ox), this.sy - (b.y + p.oy)) < p.r * 0.8 + this.hitR) this.hurt(25);
+    if (p.alive && ext > 0 && this.dead <= 0 && Math.hypot(this.sx - (b.x + p.ox), this.sy - (b.y + p.oy)) < p.r * 0.8 + this.hitR) this.hurt(25 * this.rageMul);
     if (t >= 1.1) { p.punchT = -1; p.lx = p.bx!; p.ly = p.by!; if (p.arm) p.arm.visible = false; }
+  }
+
+  /** A boss's minions: `n` of a kind from a spot on the boss (at most 10 minions out at once). */
+  private minions(b: Boss, kind: EnemyKind, n: number, ox: number, oy: number) {
+    const out = this.enemies.filter((e) => e.dying <= 0 && e.group === -1).length;
+    for (let i = 0; i < n && out + i < 10; i++) {
+      const side = i % 2 ? 1 : -1, x = b.x + ox + side * 40 * i, y = b.y + oy;
+      const e = this.spawn(kind, x, y, side, i * 2.1 + b.rng.range(0, 1), false, 6000 + this.waveIndex++ * 17);
+      e.vx = side * 160; e.vy = -140;
+      if (kind === "squid") e.tx = 0.2;  // its first jet
+      this.burst(x, y, e.color, 8, 180);
+    }
   }
 
   /** Where shots come from: the open section's parts. */
@@ -1624,13 +1828,29 @@ export class Game {
         break;
       }
       case "charge": sfx("warning", 0, 0.5, 1.4); break;
+      case "gust": b.wind = this.sx > b.x ? 1 : -1; break;  // blows you further from under it
+      case "swipe": {
+        // A red band over the bottom of the screen: the sweep will come through there - fly up out of it.
+        const top = SWIPE_TOP, h = top + HALF_H + 60;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF_W + 100, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.05, 0.15), transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        m.position.set(0, -HALF_H - 60 + h / 2, -2);
+        this.root.add(m); b.zone = m;
+        at.aim = this.sx > 0 ? 1 : -1;  // starts from the side you're on
+        break;
+      }
+      case "cannon": {
+        const c = b.parts.find((p) => p.label === "MAIN CANNON") ?? b.parts[0];
+        const x = b.x + c.ox, y = b.y + c.oy;
+        this.addBeam(x, y, Math.atan2(this.sy - y, this.sx - x), 1500, 58, true, ATTACKS.cannon.warn + ATTACKS.cannon.time, { x, y });
+        break;
+      }
     }
   }
 
   /** The moment the warning ends. */
   private fireStart(b: Boss, at: BossAttack) {
     for (const beam of this.beams) beam.warn = false;  // guide lines become lasers
-    if (at.kind === "grid" || at.kind === "sweep") sfx("laser", 0, 1, 0.6);
+    if (at.kind === "grid" || at.kind === "sweep" || at.kind === "cannon") sfx("laser", 0, 1, at.kind === "cannon" ? 0.4 : 0.6);
     if (at.kind === "charge") b.charge = { t: 0, x0: b.x, tx: clamp(this.sx, -HALF_W + 250, HALF_W - 250), ty: clamp(this.sy + 120, -HALF_H + 150, HALF_H - 250) };
   }
 
@@ -1673,6 +1893,53 @@ export class Game {
       case "punch":
         if (every(0.7)) { const feet = b.parts.filter((q) => q.alive && q.arm && (q.punchT ?? -1) < 0); if (feet.length) this.launchPunch(b, feet[at.n++ % feet.length]); }
         break;
+      case "slam": if (every(0.65)) this.strike(b); break;
+      case "swipe": {
+        // One pass across (two from the second section on), the tentacle's end low over the bottom.
+        const passes = b.stage >= 1 ? 2 : 1, T0 = ATTACKS.swipe.time, done = 1 - at.t / T0, f = clamp(done * passes, 0, passes), i = Math.min(passes - 1, Math.floor(f));
+        const p = f - i, e = p * p * (3 - 2 * p), dir = i % 2 ? -at.aim : at.aim, far = HALF_W + 160;
+        const x = dir * (far - 2 * far * e), y = -HALF_H + 110 + Math.sin(p * Math.PI) * 40;
+        if (!b.swipe) b.swipe = { tent: dir > 0 ? b.tents.length - 1 : 0, x, y };
+        b.swipe.tent = dir > 0 ? b.tents.length - 1 : 0; b.swipe.x = x; b.swipe.y = y;
+        if (this.dead <= 0 && this.sy < SWIPE_TOP && Math.abs(this.sx - x) < 80) this.hurt(25 * this.rageMul);
+        if (Math.random() < 0.6) this.spark(x, y, -dir * 300, 120, 0.4, new THREE.Color(1.6, 0.6, 2.4));
+        if (b.zone) (b.zone.material as THREE.MeshBasicMaterial).opacity = 0.08;
+        break;
+      }
+      case "ink":
+        if (every(0.85)) {
+          const e = em[at.n++ % em.length], [ax, ay] = aimAt(e);
+          for (const d of [-0.35, 0, 0.35]) { const c = Math.cos(d), s = Math.sin(d); this.eshots.push({ x: e.x, y: e.y, vx: (ax * c - ay * s) * this.shotSpeed(230), vy: (ax * s + ay * c) * this.shotSpeed(230), r: 18, color: new THREE.Color(1.2, 0.4, 2.2), dmg: 10, life: 6, fuse: 1.1, look: "ink" }); }
+        }
+        break;
+      case "squids": if (every(0.7)) this.minions(b, "squid", 2, 0, -60); break;
+      case "launch": if (every(0.8)) for (const h of b.parts.filter((p) => p.label === "HANGARS")) this.minions(b, "interceptor", 1, h.ox, h.oy);
+        break;
+      case "turrets":
+        if (every(0.32)) for (const p of b.parts.filter((q) => q.label === "TURRETS")) {
+          const x = b.x + p.ox, y = b.y + p.oy, [ax, ay] = aimAt({ x, y });
+          this.eshots.push({ x: x + ax * 40, y: y + ay * 40, vx: ax * this.shotSpeed(560), vy: ay * this.shotSpeed(560), r: 8, color: new THREE.Color(0.6, 2.4, 1), dmg: 10, life: 4 });
+        }
+        break;
+      case "acid":
+        if (every(0.75)) {
+          const e = em[at.n++ % em.length];
+          for (let i = -2; i <= 2; i++) this.eshots.push({ x: e.x, y: e.y, vx: (this.sx - e.x) * 0.45 + i * 110, vy: 160, r: 11, color: new THREE.Color(0.6, 2.4, 0.4), dmg: 10, life: 6, grav: 520 });
+          sfx("enemyShot", e.x / HALF_W, 0.4, 0.6);
+        }
+        break;
+      case "swarm": if (every(0.7)) this.minions(b, "wasp", 2, 0, 150); break;
+      case "eggs":
+        if (every(0.65)) { const x = b.x + b.rng.range(-60, 60), y = b.y + 150; this.eshots.push({ x, y, vx: b.rng.range(-140, 140), vy: -70, r: 14, color: new THREE.Color(2.4, 1.6, 0.5), dmg: 10, life: 9, fuse: b.rng.range(1.4, 2), look: "egg" }); }
+        break;
+      case "summon":
+        // The older bosses call in help: drones, fighters or blinkers.
+        if (at.n++ === 0) {
+          if (b.kind === "fortress") this.minions(b, "drone", 4, 0, -140);
+          else if (b.kind === "dreadnought") for (const s of [-1, 1]) { const f = this.spawn("fighter", s * (HALF_W - 120), b.y, -s, 0, false, 8000 + this.waveIndex++ * 13); f.vx = 0; }
+          else this.minions(b, "blinker", 2, 0, -120);
+        }
+        break;
       case "broadside":
         if (every(0.22)) {
           for (const e of em) this.eshots.push({ x: e.x + b.rng.range(-e.r, e.r), y: e.y - e.r * 0.6, vx: b.rng.range(-30, 30), vy: -this.shotSpeed(420), r: 9, color: new THREE.Color(2.4, 0.7, 1.6), dmg: 10, life: 5 });
@@ -1696,6 +1963,8 @@ export class Game {
 
   private endAttack(b: Boss) {
     b.attack = null;
+    b.swipe = null;
+    if (b.zone) { this.root.remove(b.zone); b.zone.geometry.dispose(); (b.zone.material as THREE.Material).dispose(); b.zone = null; }
     for (const beam of this.beams) { this.root.remove(beam.obj); (beam.glow.material as THREE.Material).dispose(); (beam.core.material as THREE.Material).dispose(); }
     this.beams = [];
     for (const p of b.parts) p.obj.scale.setScalar(1);
@@ -1741,7 +2010,7 @@ export class Game {
       if (this.dead <= 0) {
         const dx = this.sx - beam.x, dy = this.sy - beam.y, ca = Math.cos(beam.ang), sa = Math.sin(beam.ang);
         const along = dx * ca + dy * sa, across = Math.abs(-dx * sa + dy * ca);
-        if (along > 0 && along < beam.len && across < beam.half + this.hitR) this.hurt(12);
+        if (along > 0 && along < beam.len && across < beam.half + this.hitR) this.hurt(12 * this.rageMul);
       }
     }
   }
@@ -1911,7 +2180,7 @@ export class Game {
       // then shoot it down; again once it's gone. Fly the ship yourself to see how it reacts.
       const empty = isBoss ? !this.boss : this.enemies.length === 0;
       if (empty) { this.demoSpawnT -= dt; if (this.demoSpawnT <= 0) { this.demoSpawn(k); this.demoSpawnT = 1.2; } }
-      const watch: Record<string, number> = { drone: 5, rock: 4, splitter: 6, fighter: 6, burster: 8, blinker: 9, cog: 12, prism: 8, comet: 3, gunship: 9, jelly: 8, worm: 6, zapper: 6, orbiter: 9, node: 9, turtlet: 6, fortress: 3, dreadnought: 3, warden: 3, turtle: 3 };
+      const watch: Record<string, number> = { drone: 5, rock: 4, splitter: 6, fighter: 6, burster: 8, blinker: 9, cog: 12, prism: 8, comet: 3, gunship: 9, jelly: 8, worm: 6, zapper: 6, orbiter: 9, node: 9, turtlet: 6, squid: 7, interceptor: 9, wasp: 5, fortress: 3, dreadnought: 3, warden: 3, turtle: 3, kraken: 3, mothership: 3, hive: 3 };
       const mv = input.move();
       if (Math.abs(mv.x) + Math.abs(mv.y) > 0.1 || input.fire()) this.manualT = 4;
       this.manualT -= dt;
@@ -2003,7 +2272,8 @@ export class Game {
       case "zapper": add("zapper", X, top, 1); break;
       case "orbiter": case "node": { const c = add("orbiter", X, top + 80, 1); for (let i = 0; i < 3; i++) { const n = add("node", X, top + 80, 1, (i * Math.PI * 2) / 3); n.link = c; } break; }
       case "turtlet": for (let i = 0; i < 4; i++) { const e = add("turtlet", X + (i - 1.5) * 90, top + i * 40, i % 2 ? 1 : -1); e.vy = -200; } break;
-      case "fortress": case "dreadnought": case "warden": case "turtle": this.spawnBoss(k); break;
+      case "squid": case "interceptor": case "wasp": for (let i = 0; i < 3; i++) { const e = add(k, X + (i - 1) * 120, top, i % 2 ? 1 : -1, i * 2.1); e.vy = -220; e.tx = 0.3; } break;
+      case "fortress": case "dreadnought": case "warden": case "turtle": case "kraken": case "mothership": case "hive": this.spawnBoss(k); break;
     }
   }
 
@@ -2072,17 +2342,19 @@ export class Game {
       }
       if (m.fuse !== undefined) {
         m.fuse -= dt;
-        m.color.setRGB(2.4, Math.floor(m.fuse * 6) % 2 ? 2 : 0.4, 0.3);
+        if (!m.look) m.color.setRGB(2.4, Math.floor(m.fuse * 6) % 2 ? 2 : 0.4, 0.3);
         if (m.fuse <= 0) {
           m.life = 0;
-          for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; burstOut.push({ x: m.x, y: m.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 9, color: new THREE.Color(2.2, 1.8, 0.4), dmg: 10, life: 4 }); }
+          if (m.look === "egg" && this.enemies.filter((q) => q.dying <= 0 && q.group === -1).length >= 10) this.burst(m.x, m.y, m.color, 6, 140);  // too many out: it just pops
+          else if (m.look === "egg") { const w = this.spawn("wasp", m.x, m.y, Math.random() < 0.5 ? 1 : -1, Math.random() * 6, false, 7000 + this.waveIndex++ * 7); w.vy = -100; }
+          else { const c = m.look === "ink" ? new THREE.Color(1.4, 0.5, 2.4) : new THREE.Color(2.2, 1.8, 0.4); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; burstOut.push({ x: m.x, y: m.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 9, color: c.clone(), dmg: m.dmg, life: 4 }); } }
           this.burst(m.x, m.y, new THREE.Color(2.2, 1.8, 0.4), 12, 260);
           sfx("boomSmall", m.x / HALF_W, 0.4);
         }
       }
     }
     if (burstOut.length) this.eshots.push(...burstOut);
-    const move = (list: Shot[]) => { for (const s of list) { s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; } };
+    const move = (list: Shot[]) => { for (const s of list) { if (s.grav) s.vy -= s.grav * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; } };
     move(this.shots); move(this.eshots);
     // Swept: does the shot's path this frame pass within reach of the target (fast shots can't skip past)?
     const near = (s: Shot, x: number, y: number, reach: number) => {

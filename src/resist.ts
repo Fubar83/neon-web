@@ -21,6 +21,9 @@ export const RESIST: Record<EnemyKind, Resist> = {
   orbiter: { pulse: 0.7, lava: 1.2 },
   node: { laser: 0.5, chain: 1.5 },
   turtlet: { shock: 1.5, chain: 1.3 },
+  squid: { chain: 1.4, lava: 0.6 },
+  interceptor: { pulse: 1.2, missile: 0.6 },
+  wasp: { shock: 1.5, lava: 1.3 },
 };
 
 export const BOSS_RESIST: Record<BossKind, Resist> = {
@@ -28,6 +31,9 @@ export const BOSS_RESIST: Record<BossKind, Resist> = {
   dreadnought: { laser: 0.6, lava: 1.2 },
   warden: { lava: 0.6, chain: 1.2 },
   turtle: { pulse: 0.75, shock: 0.6, lava: 1.25 },
+  kraken: { lava: 0.6, chain: 1.3 },
+  mothership: { pulse: 0.7, missile: 1.3 },
+  hive: { shock: 0.6, lava: 1.4 },
 };
 
 /** What each damage type is called in messages and the gallery. */

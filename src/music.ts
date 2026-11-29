@@ -347,7 +347,8 @@ export class Music {
     const c = ctx;
     this.out = c.createGain(); this.out.gain.value = 0.9;
     this.sectionFilter = c.createBiquadFilter(); this.sectionFilter.type = "lowpass"; this.sectionFilter.frequency.value = 4000; this.sectionFilter.Q.value = 0.7;
-    this.out.connect(this.sectionFilter); this.sectionFilter.connect(musicBus);
+    const shelf = c.createBiquadFilter(); shelf.type = "lowshelf"; shelf.frequency.value = 110; shelf.gain.value = 3;  // more low end
+    this.out.connect(shelf); shelf.connect(this.sectionFilter); this.sectionFilter.connect(musicBus);
     // One bus per mode (each with its own side-chain and filter); only the playing mode's is open.
     for (const m of MODES) {
       const on = m === this.mode ? 1 : 0;
@@ -708,15 +709,24 @@ export class Music {
     const f = hz(midi);
     const reese = waveAs === "reese";
     const wave: Wave = waveAs && waveAs !== "reese" ? waveAs : st.bass === Bass.Bounce ? "square" : this.sineBass ? "sine" : "saw";
-    const o = this.osc(wave, f);
-    const filt = c.createBiquadFilter(); filt.type = "lowpass"; filt.Q.value = wobble ? 8 : 1.5;
-    const base = wobble ? 180 : 260 + 300 * st.bright;
-    filt.frequency.setValueAtTime(base + (wobble ? 0 : 1400 * st.bright), t);
-    filt.frequency.exponentialRampToValueAtTime(base, t + 0.12);
+    // A fat bass: two slightly detuned oscillators (wide), filtered, pushed into soft saturation (the
+    // overtones carry the bass even on small phone speakers), plus a clean sine sub underneath for weight.
+    const o = this.osc(wave, f * 0.997), o1 = this.osc(wave, f * 1.003);
+    const filt = c.createBiquadFilter(); filt.type = "lowpass"; filt.Q.value = wobble ? 8 : 1.8;
+    const base = wobble ? 180 : 320 + 320 * st.bright;
+    filt.frequency.setValueAtTime(base + (wobble ? 0 : 1500 * st.bright), t);
+    filt.frequency.exponentialRampToValueAtTime(base, t + 0.14);
+    const drive = c.createWaveShaper(); drive.curve = this.satCurve(); drive.oversample = "2x";
+    const pre = c.createGain(); pre.gain.value = 1.8;
     const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.004); g.gain.setTargetAtTime(0.24, t + 0.01, 0.05);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.004); g.gain.setTargetAtTime(0.22, t + 0.01, 0.06);
     g.gain.setTargetAtTime(0.0001, t + dur, 0.02);
-    o.connect(filt); filt.connect(g); g.connect(this.bus.duck);
+    o.connect(filt); o1.connect(filt); filt.connect(pre); pre.connect(drive); drive.connect(g); g.connect(this.bus.duck);
+    o1.start(t); o1.stop(t + dur + 0.15);
+    const sub = this.osc("sine", f > 95 ? f / 2 : f), sg = c.createGain();
+    sg.gain.setValueAtTime(0.0001, t); sg.gain.exponentialRampToValueAtTime(0.28, t + 0.008); sg.gain.setTargetAtTime(0.23, t + 0.02, 0.08);
+    sg.gain.setTargetAtTime(0.0001, t + dur, 0.025);
+    sub.connect(sg); sg.connect(this.bus.duck); sub.start(t); sub.stop(t + dur + 0.15);
     if (reese) {
       const o2 = this.osc("saw", f * 1.012), lfo = c.createOscillator(), lg = c.createGain();
       lfo.frequency.value = 0.7; lg.gain.value = 250; lfo.connect(lg); lg.connect(filt.frequency);
@@ -729,6 +739,12 @@ export class Music {
       const o2 = this.osc("saw", f * 1.01); o2.connect(filt); o2.start(t); o2.stop(t + dur + 0.1);
     }
     o.start(t); o.stop(t + dur + 0.15);
+  }
+  private sat?: Float32Array;
+  /** A soft-clipping curve for the bass's saturation. */
+  private satCurve(): Float32Array {
+    if (!this.sat) { const n = 1024; this.sat = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; this.sat[i] = Math.tanh(x * 2.4) / Math.tanh(2.4); } }
+    return this.sat;
   }
   private pad(t: number, chord: number, dur: number, stab: boolean, level?: number) {
     const c = ctx!;
