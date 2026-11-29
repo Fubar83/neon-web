@@ -119,6 +119,11 @@ export const GALLERY: GalleryEntry[] = [
     abilities: ["Three nodes circle the core and catch your shots", "The core fires 3-shot spreads at you", "Destroy the core and the nodes drift away"],
   },
   {
+    kind: "turtlet", name: "Tiny Turtle", color: "#ff5fa8",
+    stats: [["Points", "40"], ["Toughness", "3"], ["Comes", "from the Giant Turtle, two at a time"]],
+    abilities: ["Swims after you for about 7 seconds, then swims off", "Rams you: 12 hull each", "Small and quick: sweep them up with shockwaves or lightning"],
+  },
+  {
     kind: "fortress", name: "Boss: Fortress", color: "#8899ff",
     stats: [["Sections", "gun deck, generators, core"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "read the warnings, dodge, hit back in the rests"]],
     abilities: [
@@ -146,6 +151,17 @@ export const GALLERY: GalleryEntry[] = [
       "PYLONS (two): rings with a gap, mines",
       "CROWN (two): laser grids, volleys, rings",
       "EYE: laser sweeps, homing missiles, spiral, laser grids",
+    ],
+  },
+  {
+    kind: "turtle", name: "Boss: Giant Turtle", color: "#ff5fa8",
+    stats: [["Sections", "back feet, front feet, shell"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "dodge sideways from the fists; sweep up the babies"], ["Where", "Sunny Synth, Abyss Ocean, Pyramid Dunes"]],
+    abilities: [
+      "Three sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots", "One attack at a time with a warning first, then a short rest to hit back", "Its hard shell shrugs off shockwaves and some pulse damage; lava cracks it",
+      "PUNCHES: the front feet flash, then shoot out at where you are, hold, and pull back - move!",
+      "BABY TURTLES: tiny turtles hatch from under the shell in pairs and swim after you",
+      "HIDING: now and then it pulls its head and feet into its shell (it glows blue) and is invincible for about 3 seconds - save your shots and dodge",
+      "BACK FEET: baby turtles, punches, hiding, volleys.  FRONT FEET: punches, baby turtles, hiding, fans.  SHELL: baby turtles, spiral, hiding, rings",
     ],
   },
 ];

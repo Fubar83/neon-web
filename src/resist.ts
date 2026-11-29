@@ -20,12 +20,14 @@ export const RESIST: Record<EnemyKind, Resist> = {
   zapper: { chain: 0, lava: 1.3, shock: 1.2 },
   orbiter: { pulse: 0.7, lava: 1.2 },
   node: { laser: 0.5, chain: 1.5 },
+  turtlet: { shock: 1.5, chain: 1.3 },
 };
 
 export const BOSS_RESIST: Record<BossKind, Resist> = {
   fortress: { chain: 0.6, missile: 1.2 },
   dreadnought: { laser: 0.6, lava: 1.2 },
   warden: { lava: 0.6, chain: 1.2 },
+  turtle: { pulse: 0.75, shock: 0.6, lava: 1.25 },
 };
 
 /** What each damage type is called in messages and the gallery. */
