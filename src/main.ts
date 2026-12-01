@@ -8,7 +8,7 @@ import { setLineResolution } from "./neon";
 import { NeonWorld, LOOK } from "./world";
 import { initStore, getItem, setItem } from "./store";
 import { activate, activeBonus, bonusOn, BONUS_NAME, canActivate, dayDone, dayNumber, markDone, streak, STREAK_NEEDED, weekday, WEEKDAY_BONUS, WEEKDAY_NAME, type DayBonus } from "./streak";
-import { Game, LEVELS, dailyLevel, HALF_H, HALF_W, UPGRADES, WEAPONS, type LevelDef } from "./game";
+import { Game, LEVELS, dailyLevel, forSkill, HALF_H, HALF_W, UPGRADES, WEAPONS, type LevelDef } from "./game";
 import { ADDONS, loadLoadout, saveLoadout, type Loadout } from "./loadout";
 import { Panel } from "./panel";
 import { hangarRows } from "./hangar";
@@ -215,7 +215,7 @@ function renderMenu() {
     listEl.appendChild(d);
   });
   const names = ["EASY", "NORMAL", "HARD"], colors = ["#5f8", "#ffd860", "#f54"];
-  const desc = ["5 lives - less damage - calmer waves", "3 lives - the intended challenge", "2 lives - more damage - faster, tougher waves"];
+  const desc = ["about 7 min - 5 lives - weaker enemies, less damage, short boss fights", "about 10 min - 3 lives - the intended challenge", "about 13 min - 2 lives - tougher enemies, more damage, longer tunnels and boss fights"];
   $("skill").innerHTML = `<span class="tapk" data-key="ArrowLeft">&lt;</span>&nbsp;&nbsp; ${names[skill]} &nbsp;&nbsp;<span class="tapk" data-key="ArrowRight">&gt;</span>`;
   ($("skill") as HTMLElement).style.color = colors[skill];
   $("skilldesc").textContent = desc[skill];
@@ -310,7 +310,7 @@ function showEnd() {
   sfx(g.done ? "powerUp" : "menuSelect", 0, 0.7);
 }
 function hideEnd() { endShown = false; const el = $("endrun"); el.style.display = "none"; el.style.opacity = "0"; }
-function retryLevel() { if (!game) return; const i = LEVELS.indexOf(game.level); if (i >= 0) { menuIndex = i; startLevel(); } }
+function retryLevel() { if (!game) return; const id = game.level.id, i = LEVELS.findIndex((l) => l.id === id); if (i >= 0) { menuIndex = i; startLevel(); } }
 
 function startLevel() {
   if (menuIndex === LEVELS.length) { openHangar(); return; }
@@ -337,7 +337,7 @@ function startLevel() {
   setWorld(l);
   if (game) { scene.remove(game.root); game.dispose(); }
   loadout = loadLoadout();
-  game = new Game(l, skill, loadout);
+  game = new Game(forSkill(l, skill), skill, loadout);  // as long as the difficulty asks (about 7 / 10 / 13 min)
   scene.add(game.root);
   applyBonus(game, activeBonus());
   playMusic(l.music, l.seed);
@@ -722,6 +722,7 @@ initStore().catch(() => {}).then(() => {
   get loadout() { return loadout; },
   shop: () => shop, hangarPanel: () => hangar,
   get paused() { return paused; },
+  get skill() { return skill; }, set skill(v: number) { skill = v; },
   /** For tests: what P does in a run. */
   togglePause: () => { if (game && !inMenu && !inGallery && !inHangar) setPaused(!paused); },
   /** For tests: one frame with the real keyboard input. */

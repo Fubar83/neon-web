@@ -42,6 +42,8 @@ export interface LevelDef {
   /** This level's flight patterns per enemy kind, and its drone formation. */
   moves?: Partial<Record<EnemyKind, Move>>;
   formation?: Formation;
+  /** How hard everything hits you here (1 = normal). */
+  harm?: number;
 }
 
 export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle" | "kraken" | "mothership" | "hive";
@@ -230,10 +232,10 @@ export const LEVELS: LevelDef[] = [
   { id: "nt04", name: "4  Crystal Caverns", group: "NEON THEMES", theme: "Crystal", music: "Crystal", seed: 33, speed: 23, finish: 16000, startDifficulty: 0.25,
     tiers: [["prism", "drone"], ["splitter"], ["blinker"], ["prism", "fighter"], ["burster"], ["cog"]], tunnels: TUNNELS([0.6, 0.45, 0.3, 0.2]), bosses: BOSSES("warden", "dreadnought", "fortress"),
     moves: { drone: "spiral", splitter: "orbit", fighter: "loop" }, formation: "v" },
-  { id: "nt05", name: "5  Deep Space", group: "NEON THEMES", theme: "Space", music: "Space", seed: 44, speed: 24, finish: 16000, startDifficulty: 0.3,
+  { id: "nt05", name: "5  Deep Space", group: "NEON THEMES", theme: "Space", harm: 0.8, music: "Space", seed: 44, speed: 24, finish: 16000, startDifficulty: 0.3,
     tiers: [["comet", "rock"], ["drone"], ["comet", "fighter"], ["blinker"], ["splitter"], ["cog"]], tunnels: TUNNELS([0.55, 0.4, 0.3, 0.15]), bosses: BOSSES("mothership", "warden", "dreadnought"),
     moves: { drone: "dive", fighter: "dive", blinker: "orbit" }, formation: "column" },
-  { id: "nt06", name: "6  Neon City", group: "NEON THEMES", theme: "City", music: "Techno", seed: 99, speed: 24, finish: 16000, startDifficulty: 0.35,
+  { id: "nt06", name: "6  Neon City", group: "NEON THEMES", theme: "City", harm: 0.8, music: "Techno", seed: 99, speed: 24, finish: 16000, startDifficulty: 0.35,
     tiers: [["gunship", "drone"], ["fighter"], ["gunship", "burster"], ["blinker"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.5, 0.4, 0.25, 0.15]), bosses: BOSSES("dreadnought", "mothership", "warden"),
     moves: { drone: "stagger", fighter: "stagger", burster: "strafe" }, formation: "wall" },
   { id: "nt07", name: "7  Abyss Ocean", group: "NEON THEMES", theme: "Ocean", music: "Deep", seed: 11, speed: 23, finish: 16000, startDifficulty: 0.4,
@@ -245,7 +247,7 @@ export const LEVELS: LevelDef[] = [
   { id: "nt09", name: "9  Storm Front", group: "NEON THEMES", theme: "Storm", music: "Breakbeat", seed: 66, speed: 26, finish: 16000, startDifficulty: 0.5,
     tiers: [["zapper", "drone"], ["blinker"], ["zapper", "fighter"], ["splitter"], ["burster"], ["cog"]], tunnels: TUNNELS([0.4, 0.3, 0.2, 0.05]), bosses: BOSSES("hive", "warden", "fortress"),
     moves: { drone: "zigzag", fighter: "zigzag", splitter: "strafe" }, formation: "pincer" },
-  { id: "nt10", name: "10  Rave Reactor", group: "NEON THEMES", theme: "Reactor", music: "Rave", seed: 122, speed: 26, finish: 16000, startDifficulty: 0.55,
+  { id: "nt10", name: "10  Rave Reactor", group: "NEON THEMES", theme: "Reactor", harm: 0.85, music: "Rave", seed: 122, speed: 26, finish: 16000, startDifficulty: 0.55,
     tiers: [["orbiter", "drone"], ["burster"], ["orbiter", "blinker"], ["fighter"], ["cog"], ["splitter"]], tunnels: TUNNELS([0.4, 0.25, 0.15, 0.05]), bosses: BOSSES("kraken", "mothership", "hive"),
     moves: { drone: "spiral", fighter: "loop", burster: "orbit", blinker: "strafe" }, formation: "v" },
 ];
@@ -285,6 +287,31 @@ export function dailyLevel(date = new Date()): LevelDef & { stars: number } {
   };
 }
 LEVELS.push(dailyLevel());
+
+/** Easy, Normal and Hard play the same level - the same enemy waves in the same order, the same tunnels and
+ *  mini-bosses in the same order - and a whole run, boss fights included, takes about 7, 10 or 13 minutes.
+ *  The flying part (tunnels included) is set to about 5, 6 and 6.5 minutes and the boss fights make up the
+ *  rest, longer each step up. Harder settings also have tougher enemies (spawn), longer boss fights
+ *  (spawnBoss), somewhat longer tunnels with harder obstacles (TunnelRun) and more damage taken (hurt). */
+const SKILL_MINUTES = [5, 6, 6.5], SKILL_TUNNEL = [0.9, 1, 1.2];
+/** Enemy health per setting, and Hard's enemies one level up. */
+const SKILL_ENEMY_HP = [0.8, 1, 1.3];
+/** Seconds a tunnel of `len` tube units takes (its speed builds up from 4,200 to 9,500 a second). */
+function tunnelSeconds(len: number) { let s = 0, t = 0; while (s < len) { s += Math.min(9500, 4200 + t * 260) * 0.1; t += 0.1; } return t; }
+export function forSkill(l: LevelDef, skill: number): LevelDef {
+  if (!l.tunnels.length && !l.bosses.length) return l;  // (the gallery stage)
+  const tl = SKILL_TUNNEL[skill] ?? 1, jump = (len: number) => len / 100;  // a tunnel counts for its length in metres
+  const flight = l.finish - l.tunnels.reduce((a, t) => a + jump(t.length), 0);
+  const tunnelSecs = l.tunnels.reduce((a, t) => a + tunnelSeconds(t.length * tl), 0);
+  const F = Math.max(0.3, ((SKILL_MINUTES[skill] ?? 10) * 60 - tunnelSecs) * l.speed / flight);
+  const map = (x: number) => { let before = 0, after = 0; for (const t of l.tunnels) if (t.at < x) { before += jump(t.length); after += jump(t.length * tl); } return (x - before) * F + after; };
+  return { ...l, finish: map(l.finish), tunnels: l.tunnels.map((t) => ({ ...t, at: map(t.at), length: t.length * tl })), bosses: l.bosses.map((b) => ({ ...b, at: map(b.at) })) };
+}
+/** Waves per step of the enemy sequence (a new kind unlocks, things get busier). */
+const WAVES_PER_STEP = 16;
+
+/** Damage per pulse shot (x the ship's damage). */
+const PULSE_DMG = 1.25;
 
 /** The kraken's sweep comes through everything below this height: fly above it. */
 const SWIPE_TOP = -110;
@@ -465,6 +492,8 @@ export class Game {
   private sparks: Spark[] = []; private sparkPts: THREE.Points;
   private rings: Ring[] = [];
   private nextWave = 40; private waveIndex = 0; private lastCog = -1e9;
+  /** Waves sent so far: the enemy sequence follows this, so it is the same on every setting. */
+  private waveNo = 0;
   private minuteShown = 0;
   private dummy = new THREE.Object3D();
   // Mini-boss
@@ -777,7 +806,7 @@ export class Game {
         // Guns side by side (weapon level + bought guns); a slight fan from 3 guns, wider with upgrades.
         const guns = Math.min(8, lvl + this.mod("pulse", "guns"));
         const spread = (guns >= 3 ? 5 : 0) + (guns >= 2 ? 4 * this.mod("pulse", "spread") : 0);
-        const d = dmg * (1 + 0.2 * this.mod("pulse", "dmg")), pierce = this.mod("pulse", "pierce");
+        const d = dmg * PULSE_DMG * (1 + 0.2 * this.mod("pulse", "dmg")), pierce = this.mod("pulse", "pierce");
         const aim = this.aimAngle(nx, ny);  // aim assist: the volley leans toward the nearest enemy ahead
         for (let i = 0; i < guns; i++) {
           const off = i - (guns - 1) / 2;
@@ -988,7 +1017,7 @@ export class Game {
     if (this.dead > 0 || this.invuln > 0 || this.over) return;
     if (this.shieldHits > 0) { this.shieldHits--; this.invuln = 0.3; sfx("shield", this.sx / HALF_W); this.burst(this.sx, this.sy, new THREE.Color(0.4, 1.2, 2), 10, 260); return; }
     if (this.demo) { this.invuln = 0.4; sfx("hurt", this.sx / HALF_W, 0.5); this.burst(this.sx, this.sy, new THREE.Color(0.5, 0.9, 1.4), 12, 300); return; }  // the gallery ship can't die
-    const scale = (this.skill === 0 ? 0.6 : this.skill === 2 ? 1.3 : 1) * (this.level.gentle?.damage ?? 1) * (1 - 0.35 * this.ease);
+    const scale = (this.skill === 0 ? 0.6 : this.skill === 2 ? 1.3 : 1) * (this.level.gentle?.damage ?? 1) * (this.level.harm ?? 1) * (1 - 0.35 * this.ease);
     this.hull -= dmg * scale;
     this.lastHurt = this.runTime;
     this.invuln = 0.4;
@@ -1011,15 +1040,19 @@ export class Game {
     const gapSeconds = Math.max(1.2, 3.3 - 1.7 * Math.min(d, 1.2)) * skillWave * (this.level.gentle?.waves ?? 1) * (1 + 0.5 * this.ease);
     this.nextWave = this.dist + gapSeconds * this.level.speed;
     // The kinds unlocked so far, the newest more likely.
-    const tiers = this.level.tiers;
-    const unlocked = Math.min(this.minute, tiers.length - 1);
+    // Which kinds, how many groups and how big follow the wave count (a step every WAVES_PER_STEP waves),
+    // so Easy, Normal and Hard meet the same waves in the same order (Easy just ends sooner).
+    const tiers = this.level.tiers, step = Math.floor(this.waveNo / WAVES_PER_STEP), sd = this.level.startDifficulty + 0.11 * (this.waveNo / WAVES_PER_STEP);
+    this.waveNo++;
+    const unlocked = Math.min(step, tiers.length - 1);
     const pool: EnemyKind[] = [];
     for (let i = 0; i <= unlocked; i++) for (const k of tiers[i]) for (let w = 0; w < (i === unlocked ? 3 : 2); w++) pool.push(k);
-    const groups = d > 0.7 && r.chance(Math.min(0.6, (d - 0.7) * 1.2)) ? 2 : 1;  // later: two groups at once
+    const groups = sd > 0.7 && r.chance(Math.min(0.6, (sd - 0.7) * 1.2)) ? 2 : 1;  // later: two groups at once
     for (let gI = 0; gI < groups; gI++) {
       let kind = r.pick(pool);
-      if (kind === "cog" && this.dist - this.lastCog < this.level.speed * 25) kind = tiers[0][0];
-      this.spawnGroup(kind, r, d);
+      if (kind === "cog" && this.waveNo - this.lastCog < 12) kind = tiers[0][0];
+      if (kind === "cog") this.lastCog = this.waveNo;
+      this.spawnGroup(kind, r, sd);
     }
   }
 
@@ -1065,7 +1098,7 @@ export class Game {
       case "splitter": add("splitter", lane - 130, top, 1); add("splitter", lane + 130, top + 160, -1); if (extra) add("splitter", lane, top + 300, 1); break;
       case "blinker": for (let i = 0; i < 2 + extra; i++) add("blinker", clamp(lane + (i - 0.5) * 280, -HALF_W + 150, HALF_W - 150), top + i * 100); break;
       case "rock": for (let i = 0; i < 5 + extra * 2; i++) add("rock", r.range(-HALF_W + 100, HALF_W - 100), top + i * 120, r.chance(0.5) ? 1 : -1, r.range(0, 60)); break;
-      case "cog": this.lastCog = this.dist; add("cog", clamp(lane, -HALF_W + 330, HALF_W - 330), top + 280, r.chance(0.5) ? 1 : -1); break;
+      case "cog": add("cog", clamp(lane, -HALF_W + 330, HALF_W - 330), top + 280, r.chance(0.5) ? 1 : -1); break;
     }
   }
 
@@ -1146,14 +1179,14 @@ export class Game {
     // rings round it show the level (none at level 1). Gentle levels stop at 2; the gallery shows level 1.
     const base = 1 + Math.floor(this.minutesIn / 2.5 + this.level.startDifficulty * 2);
     const up = new Rng(this.level.seed * 7919 + this.waveIndex * 131).chance(0.25) ? 1 : 0;
-    const lvl = this.demo ? 1 : clamp(base + up, 1, this.level.gentle ? 2 : 5);
+    const lvl = this.demo ? 1 : clamp(base + up + (this.skill === 2 ? 1 : 0), 1, this.level.gentle ? 2 : 5);
     for (let i = 0; i < lvl - 1; i++) g.add(polylines([circle(r + 12 + i * 11, 32)], true, M(0xffd860, 1.1, 0.75)));
     const fireScale = (this.level.gentle?.fire ?? 1) * Math.max(0.45, 1 - 0.35 * d) * (1 + 0.8 * this.ease) / (1 + 0.08 * (tough - 1));
     // Tougher the further you get: with the difficulty, plus 25% more health per minute flown, and more
     // as your ship gets stronger (fire a little faster too). Rocks stay easier.
     if (kind !== "rock") hp *= (1 + 0.8 * d) * (1 + 0.25 * this.minutesIn) * (1 - 0.25 * this.ease) * tough;
     else hp *= Math.sqrt(tough);
-    hp *= 1 + 0.3 * (lvl - 1);
+    hp *= (1 + 0.3 * (lvl - 1)) * (this.demo ? 1 : SKILL_ENEMY_HP[this.skill] ?? 1);
     score = Math.round((score * (1 + 0.2 * this.minute) * (1 + 0.25 * (lvl - 1))) / 10) * 10;  // worth more each danger level and enemy level
     const e: Enemy = {
       kind, obj: g, mats, color: new THREE.Color(color), rng, x, y, sx: x, sy: y, age: 0, hp, maxHp: hp, r, score,
@@ -1385,7 +1418,7 @@ export class Game {
     for (const p of this.primaries) {
       if (p === "pulse") {
         const guns = Math.min(8, lvl + m("pulse", "guns")), every = 0.09 / (rate * 1.15 ** m("pulse", "rate"));
-        dps += ((guns * d * (1 + 0.2 * m("pulse", "dmg"))) / every) * 0.6 * (single ? 1 : 1 + 0.5 * m("pulse", "pierce"));  // 0.6: not every shot hits
+        dps += ((guns * d * PULSE_DMG * (1 + 0.2 * m("pulse", "dmg"))) / every) * 0.6 * (single ? 1 : 1 + 0.5 * m("pulse", "pierce"));  // 0.6: not every shot hits
       } else if (p === "laser") {
         dps += (8 + 3.2 * (lvl - 1)) * (1 + 0.2 * m("laser", "dmg")) * rate * d * (single ? 1 : 1 + 0.6 * m("laser", "pierce"));
       } else {
@@ -1416,7 +1449,7 @@ export class Game {
    *  against single-target damage, so area weapons don't make them tankier. */
   private toughFor(single: boolean) {
     if (this.demo || this.level.gentle) return 1;
-    const base = (1 / 0.09) * 0.6;  // the starting pulse gun
+    const base = (PULSE_DMG / 0.09) * 0.6;  // the starting pulse gun
     return clamp((this.firepower(single) / base) ** 0.65, 1, 40);
   }
   private get toughness() { return this.toughFor(false); }
@@ -1463,7 +1496,7 @@ export class Game {
     const frameMat = lineMaterial(def.color, 3, 1.4);
     const parts: BossPart[] = [];
     const d = this.difficulty;
-    const hpScale = (this.demo ? 0.25 : 1.6) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * (this.level.gentle ? 0.5 : 1) * this.toughFor(true) ** 0.9;
+    const hpScale = (this.demo ? 0.25 : this.level.gentle ? 0.8 : 0.72) * (this.demo ? 1 : [0.7, 1, 1.2][this.skill] ?? 1) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * this.toughFor(true) ** 0.9;
     def.sections.forEach((sec, stage) => {
       for (const [ox, oy] of sec.at) {
         const mat = lineMaterial(sec.color, 3.5, 2.4);
@@ -1655,7 +1688,7 @@ export class Game {
     b.age += dt;
     this.bigFight = 1;
     // Bosses don't leave: the longer a fight lasts, the angrier they get.
-    const rage = this.demo ? 0 : Math.min(4, Math.max(0, Math.floor((b.age - 90) / 45) + 1));
+    const rage = this.demo ? 0 : Math.min(4, Math.max(0, Math.floor((b.age - 120) / 45) + 1));
     if (rage > b.rage) { b.rage = rage; this.say(rage === 1 ? `${b.name} IS ENRAGED - IT HITS HARDER` : `${b.name} RAGE x${rage}`, 2.5); sfx("warning", 0, 1, 0.8); this.flash = Math.max(this.flash, 0.25); }
     // Movement: in, then a sway that gets wider and quicker with each section; a charge overrides it.
     const st = b.stage, home = HALF_H - (this.demo ? 300 : 250);

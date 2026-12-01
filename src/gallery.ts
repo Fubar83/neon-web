@@ -142,7 +142,7 @@ export const GALLERY: GalleryEntry[] = [
     kind: "fortress", name: "Boss: Fortress", color: "#8899ff",
     stats: [["Sections", "gun deck, generators, core"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "line up with the gap in the turning armour, then fire"]],
     abilities: [
-      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still. It never leaves: after 90 s it gets ENRAGED (red, +30% damage and quicker attacks), and again every 45 s",
+      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still. It never leaves: after 2 minutes it gets ENRAGED (red, +30% damage and quicker attacks), and again every 45 s",
       "ANCHORED: it never moves, but armour turns round each open part - only shots fired while the gap faces you get through (ARMOUR means blocked)",
       "GUN DECK: aimed volleys, sweeping fans.  It calls in drones (REINFORCEMENTS)",
       "GENERATORS (two): homing missiles (shoot them down), rings with a gap, volleys",
@@ -153,7 +153,7 @@ export const GALLERY: GalleryEntry[] = [
     kind: "dreadnought", name: "Boss: Dreadnought", color: "#ff66cc",
     stats: [["Sections", "bow guns, broadsides, reactor"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "hit it while it crosses; never sit under it"]],
     abilities: [
-      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still. It never leaves: after 90 s it gets ENRAGED (red, +30% damage and quicker attacks), and again every 45 s",
+      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still. It never leaves: after 2 minutes it gets ENRAGED (red, +30% damage and quicker attacks), and again every 45 s",
       "MAKES PASSES: it crosses the screen from side to side, leaves, and comes back the other way; it only attacks while on screen",
       "BOW GUNS: broadsides (shells straight down as it passes), mines that burst into rings",
       "BROADSIDES (two): broadsides, fighters (REINFORCEMENTS), laser sweeps that follow you, mines",
@@ -164,7 +164,7 @@ export const GALLERY: GalleryEntry[] = [
     kind: "warden", name: "Boss: Warden", color: "#55ffdd",
     stats: [["Sections", "pylons, crown, eye"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "follow the spinning parts; wait for the eye to open"]],
     abilities: [
-      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still. It never leaves: after 90 s it gets ENRAGED (red, +30% damage and quicker attacks), and again every 45 s",
+      "Three big sections, opened one at a time: the others are shielded (blue ring, dimmed) and stop your shots; yellow markers show what to shoot, and the damage pops up in numbers", "One attack at a time: a warning (its name, a flashing section, red guide lines for lasers), the attack, then a short rest to hit back", "While a boss is here no new enemies come and the run holds still. It never leaves: after 2 minutes it gets ENRAGED (red, +30% damage and quicker attacks), and again every 45 s",
       "SPINS: its ring turns all the time (faster in the second section), carrying the pylons and crown round the eye",
       "PYLONS (two): rings with a gap, mines.  CROWN and EYE call in blinkers (REINFORCEMENTS)",
       "CROWN (two): laser grids, volleys, rings",
@@ -175,7 +175,7 @@ export const GALLERY: GalleryEntry[] = [
     kind: "kraken", name: "Boss: Kraken", color: "#b070ff",
     stats: [["Sections", "tentacle tips, eyes, beak"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "when a tentacle rises, move - it lashes at where you were"], ["Where", "Abyss Ocean, Rave Reactor"]],
     abilities: [
-      "Three sections, opened one at a time (the others are shielded); yellow markers show what to shoot, numbers show the damage", "It never leaves: after 90 s it gets ENRAGED (red, harder hits, quicker attacks), and again every 45 s",
+      "Three sections, opened one at a time (the others are shielded); yellow markers show what to shoot, numbers show the damage", "It never leaves: after 2 minutes it gets ENRAGED (red, harder hits, quicker attacks), and again every 45 s",
       "A sea monster: six tentacles sway under it; the tips are its first section and move with them",
       "TENTACLE SLAMS: a tentacle rises, then lashes out to where you were - its end hurts",
       "TENTACLE SWEEP: a red band lights up over the bottom of the screen, then a tentacle sweeps through it (twice from the second section) - fly up out of the band",
@@ -187,7 +187,7 @@ export const GALLERY: GalleryEntry[] = [
     kind: "mothership", name: "Boss: Mothership", color: "#5fd0ff",
     stats: [["Sections", "hangars, turrets, main cannon"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "keep moving: the turrets lead you, the cannon sweeps"], ["Where", "Deep Space, Neon City, Rave Reactor"]],
     abilities: [
-      "Three sections, opened one at a time (the others are shielded); yellow markers show what to shoot, numbers show the damage", "It never leaves: after 90 s it gets ENRAGED (red, harder hits, quicker attacks), and again every 45 s",
+      "Three sections, opened one at a time (the others are shielded); yellow markers show what to shoot, numbers show the damage", "It never leaves: after 2 minutes it gets ENRAGED (red, harder hits, quicker attacks), and again every 45 s",
       "A carrier: it glides slowly; its four turrets turn to track you all the time",
       "INTERCEPTORS: launched from the hangars, they circle above you and fire",
       "MAIN CANNON: a huge beam that follows you slowly - keep moving round it",
@@ -198,7 +198,7 @@ export const GALLERY: GalleryEntry[] = [
     kind: "hive", name: "Boss: Hive Queen", color: "#ffc23a",
     stats: [["Sections", "wings, head, egg sac"], ["Points", "2,000 / 2,000 / 6,000"], ["Tactic", "lean against the wind; shoot the eggs before they hatch"], ["Where", "Circuit Board, Pyramid Dunes, Storm Front, Rave Reactor"]],
     abilities: [
-      "Three sections, opened one at a time (the others are shielded); yellow markers show what to shoot, numbers show the damage", "It never leaves: after 90 s it gets ENRAGED (red, harder hits, quicker attacks), and again every 45 s",
+      "Three sections, opened one at a time (the others are shielded); yellow markers show what to shoot, numbers show the damage", "It never leaves: after 2 minutes it gets ENRAGED (red, harder hits, quicker attacks), and again every 45 s",
       "An insect queen: it darts from spot to spot, wings buzzing",
       "WING GUST: the wind blows your ship sideways - steer against it",
       "ACID RAIN: globs lobbed up that arc and fall around you.  EGGS: they hatch into wasps.  WASP SWARM: wasps circle you, then dive",
