@@ -72,6 +72,8 @@ Every run starts equal: your hull and colour, and the pulse gun. Destroyed enemi
 
 **End of a run**: nothing freezes. Out of lives, the world keeps scrolling and waves keep flying their patterns without you; at the finish the field clears and fireworks go up while you keep flying. After a moment a results panel shows score (and a new best), distance, danger level, time and difficulty: PLAY AGAIN (Enter or R) or MENU (Esc).
 
+**Concept Lab** (menu: CONCEPT LAB): the 100 enemy and 20 mini-boss concepts from `docs/` as playable prototypes, shown like the gallery (families A-J and the bosses). Each is built from shared building blocks in `src/lab.ts` - a shape in a small line language, a way of flying, an attack and special tricks (phasing, a shielded front, reflecting, regenerating, splitting, exploding, healing others, pulling or slowing your ship, jamming your aim, laser fences, echoes, revivals and more) - so the ideas can be tried before any goes into a level. Some twists are simplified.
+
 **Gallery**: each enemy flies and fires for a good while before the demo ship shoots it down, and each time it comes back with the next of its flight patterns from the levels (named on screen with where it is used). Fly the ship yourself (arrows / WASD, J fires) to see how enemies react; it cannot be destroyed there. Q / E or the PREV / NEXT buttons switch entries.
 
 **Shop** (P or Tab pauses a run; P, Esc or a tap on the game beside it goes back): spend the run's coins. Purchases last for that run only. LEAVE RUN in the shop ends the run (it asks first).

@@ -2,6 +2,7 @@
 // below 1 is protection (0.25 = a quarter of the damage), above 1 a weakness. Anything not listed is 1.
 import type { BossKind, EnemyKind, WeaponKind } from "./game";
 
+
 export type Resist = Partial<Record<WeaponKind, number>>;
 
 export const RESIST: Record<EnemyKind, Resist> = {
@@ -24,6 +25,7 @@ export const RESIST: Record<EnemyKind, Resist> = {
   squid: { chain: 1.4, lava: 0.6 },
   interceptor: { pulse: 1.2, missile: 0.6 },
   wasp: { shock: 1.5, lava: 1.3 },
+  proto: {},  // concept-lab prototypes carry their own (lab.ts)
 };
 
 export const BOSS_RESIST: Record<BossKind, Resist> = {

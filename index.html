@@ -99,6 +99,8 @@
       #gabil { padding-left: 18px; margin: 14px 0; line-height: 1.5; }
       #gabil li { margin-bottom: 5px; }
       #gnote { color: #8a9; font-size: 12px; font-style: italic; }
+      .gfam { display: inline-block; padding: 2px 7px; margin: 0 3px 4px 0; border: 1px solid #355; border-radius: 3px; color: #8ab; font-size: 11px; cursor: pointer; }
+      .gfam.sel { border-color: #ffd860; color: #ffd860; }
       .ghelp { position: static; margin-top: 14px; color: #678; font-size: 11px; }
       /* Buttons you can tap or click (also on desktop) */
       .tapk { display: inline-block; padding: 3px 10px; margin: 0 3px; border: 1px solid #3aa; border-radius: 4px; color: #bff; cursor: pointer; pointer-events: auto; }
@@ -193,7 +195,7 @@
       <div id="pops"></div>
       <div id="flash" style="position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none;"></div>
       <div id="gallery" style="display:none">
-        <div class="gtitle">GALLERY <span id="gcount"></span></div>
+        <div class="gtitle"><span id="gtitle">GALLERY</span> <span id="gcount"></span></div>
         <div id="gtabs"></div>
         <div id="gname"></div>
         <div id="gstats"></div>

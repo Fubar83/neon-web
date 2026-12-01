@@ -13,13 +13,16 @@ import { Input, Rng, clamp } from "./util";
 import type { Theme } from "./world";
 import type { MusicStyle } from "./music";
 import { TunnelRun } from "./tunnel";
-import { RESIST, BOSS_RESIST, DAMAGE_NAME } from "./resist";
+import { RESIST, BOSS_RESIST, DAMAGE_NAME, type Resist } from "./resist";
+import { BOSS_PROTOS, LAB, PROTOS, shapeLines, type Proto } from "./lab";
 import { DEFAULT_LOADOUT, DUAL_FACTOR, HULLS, type AddonKind, type HullKind, type Loadout } from "./loadout";
 
 export const HALF_W = 800, HALF_H = 450;
 
 export type EnemyKind = "drone" | "fighter" | "burster" | "splitter" | "blinker" | "cog" | "rock"
-  | "prism" | "comet" | "gunship" | "jelly" | "worm" | "zapper" | "orbiter" | "node" | "turtlet" | "squid" | "interceptor" | "wasp";
+  | "prism" | "comet" | "gunship" | "jelly" | "worm" | "zapper" | "orbiter" | "node" | "turtlet" | "squid" | "interceptor" | "wasp"
+  /** A concept-lab prototype (its looks and behaviour come from a Proto, see lab.ts). */
+  | "proto";
 /** Flight patterns a level can give its enemies (see LevelDef.moves): for fliers zigzag, dive (at where you
  *  were), loop, spiral, stagger (stop and go), sweep (across from the side); for hoverers orbit and strafe. */
 export type Move = "default" | "zigzag" | "dive" | "loop" | "spiral" | "stagger" | "sweep" | "orbit" | "strafe";
@@ -46,10 +49,11 @@ export interface LevelDef {
   harm?: number;
 }
 
-export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle" | "kraken" | "mothership" | "hive";
+export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle" | "kraken" | "mothership" | "hive" | `cb${number}`;
 
 /** Boss attacks: one at a time, each with a warning first. */
 type AttackKind = "volley" | "fan" | "ring" | "spiral" | "missiles" | "mines" | "grid" | "sweep" | "charge" | "punch" | "hatch" | "hide" | "broadside"
+  | "minions" | "pull" | "balls"
   | "slam" | "swipe" | "ink" | "squids" | "launch" | "turrets" | "cannon" | "gust" | "acid" | "swarm" | "eggs" | "summon";
 const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> = {
   volley: { name: "AIMED VOLLEYS", warn: 0.7, time: 2.6 },
@@ -65,6 +69,9 @@ const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> 
   hatch: { name: "BABY TURTLES!", warn: 0.7, time: 2.4 },
   hide: { name: "IN ITS SHELL - INVINCIBLE, SAVE YOUR SHOTS", warn: 0.6, time: 3.2 },
   broadside: { name: "BROADSIDE - GET OUT FROM UNDER IT", warn: 0.6, time: 3.4 },
+  minions: { name: "MINIONS", warn: 0.5, time: 2.0 },
+  pull: { name: "GRAVITY - FLY AGAINST THE PULL", warn: 0.7, time: 2.8 },
+  balls: { name: "BIG BALLS - SHOOT THEM BACK", warn: 0.6, time: 2.6 },
   slam: { name: "TENTACLE SLAMS - WATCH THEM RISE", warn: 0.6, time: 3.0 },
   swipe: { name: "TENTACLE SWEEP - FLY UP!", warn: 1.2, time: 2.8 },
   ink: { name: "INK - IT BURSTS", warn: 0.6, time: 2.6 },
@@ -83,7 +90,9 @@ const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> 
 interface SectionDef { name: string; at: [number, number][]; r: number; hp: number; color: number; shape: (r: number) => THREE.Vector3[][]; attacks: AttackKind[] }
 interface BossDef { name: string; color: number; w: number; h: number; outline: () => THREE.Vector3[][]; sections: SectionDef[];
   /** How to beat it, said when it arrives. */
-  tip: string }
+  tip: string;
+  /** Concept-lab bosses: how it moves (anchored, edges, drift, dart, blink, pass) and its minions. */
+  move?: string; minion?: EnemyKind }
 const vv = (pts: number[][]) => pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
 const BOSS_DEFS: Record<BossKind, BossDef> = {
   fortress: {
@@ -194,8 +203,17 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
   },
 };
 
+// The concept-lab bosses (lab.ts) join as "cb1" to "cb20".
+for (const [num, bp] of Object.entries(BOSS_PROTOS)) {
+  const name = (LAB.find((e) => e.boss && e.num === +num)?.name ?? "BOSS " + num).toUpperCase();
+  BOSS_DEFS[`cb${+num}`] = { name, color: bp.color, w: bp.w, h: bp.h, tip: bp.tip, move: bp.move, minion: bp.minion,
+    outline: () => shapeLines(bp.outline, 100),
+    sections: bp.sections.map((s) => ({ name: s.name, at: s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r), attacks: s.attacks as AttackKind[] })) };
+  (BOSS_RESIST as Record<string, Resist>)[`cb${+num}`] = {};
+}
+
 /** What the gallery can show: the player's ship, an enemy kind or a mini-boss. */
-export type DemoKind = "ship" | "weapons" | "hangar" | EnemyKind | BossKind;
+export type DemoKind = "ship" | "weapons" | "hangar" | EnemyKind | BossKind | `p${number}`;
 /** The gallery shows everything left of centre, clear of its info panel. */
 const DEMO_X = -260;
 /** A step of the ship and weapon demos: what it shows, for how long, and how. */
@@ -329,7 +347,9 @@ interface Shot { x: number; y: number; vx: number; vy: number; r: number; color:
   /** Enemy shots: a homing missile's turn rate (it can be shot down); a mine's fuse (it bursts into a ring). */
   homing?: number; fuse?: number;
   /** Falls (acid); what it is when its fuse runs out (ink bursts purple, an egg hatches a wasp). */
-  grav?: number; look?: "ink" | "egg" }
+  grav?: number; look?: "ink" | "egg";
+  /** Prototype shots: slows the ship, blocks the secondary, bounces off the sides (times). */
+  slow?: boolean; emp?: boolean; bounce?: number }
 interface Enemy {
   kind: EnemyKind; obj: THREE.Group; mats: LineMaterial[]; color: THREE.Color; rng: Rng;
   x: number; y: number; sx: number; sy: number; age: number; hp: number; maxHp: number; r: number; score: number;
@@ -342,6 +362,8 @@ interface Enemy {
   move: Move; tx: number; link: Enemy | null;
   /** Its level (1-5): more health, harder hits (shots and ramming x dmgMul), worth more. */
   lvl: number; dmgMul: number;
+  /** A concept-lab prototype's state. */
+  pr?: ProtoState;
   /** Velocity, for kinds that steer themselves (tiny turtles). */
   vx: number; vy: number;
   /** How fast it flies its path (slower early in a run, full speed from about the third danger level). */
@@ -411,13 +433,19 @@ interface Wave { obj: LineSegments2; mat: LineMaterial; x: number; y: number; r:
 interface Coin { x: number; y: number; vx: number; vy: number; v: number; age: number }
 /** Coins dropped per enemy kind (splitter fragments drop 5). */
 const COIN_VALUE: Record<EnemyKind, number> = { drone: 5, rock: 5, splitter: 10, fighter: 15, burster: 20, blinker: 25, cog: 100,
-  prism: 20, comet: 10, gunship: 30, jelly: 15, worm: 10, zapper: 20, orbiter: 40, node: 5, turtlet: 5, squid: 5, interceptor: 5, wasp: 5 };
+  prism: 20, comet: 10, gunship: 30, jelly: 15, worm: 10, zapper: 20, orbiter: 40, node: 5, turtlet: 5, squid: 5, interceptor: 5, wasp: 5, proto: 10 };
 /** Flight patterns as the gallery names them. */
 const MOVE_NAME: Record<Move, string> = { default: "STANDARD", zigzag: "ZIGZAG", dive: "DIVES AT YOU", loop: "LOOPS", spiral: "SPIRALS", stagger: "STOP AND GO", sweep: "SWEEPS ACROSS", orbit: "CIRCLES IN PLACE", strafe: "WIDE STRAFES" };
 /** Plural names for messages. */
 const PLURAL: Partial<Record<EnemyKind, string>> = { cog: "GIANT COGS", jelly: "JELLIES", node: "ORBIT NODES", turtlet: "TINY TURTLES" };
 /** Kinds that keep their facing (no tumbling). */
-const STEADY = new Set<EnemyKind>(["comet", "gunship", "worm", "jelly", "turtlet", "squid", "interceptor", "wasp"]);
+const STEADY = new Set<EnemyKind>(["comet", "gunship", "worm", "jelly", "turtlet", "squid", "interceptor", "wasp", "proto"]);
+/** A concept-lab prototype in flight: its spec (and the unscaled one, for splits), place in its group, timers. */
+interface ProtoState { spec: Proto; base: Proto; i: number; n: number; gid: number; depth: number; hitT: number; absorbed: number; provoked: boolean;
+  aimT: number; aimDir: [number, number]; aimKind: string; sprayT: number; acc: number; rate: number; step: number; spin: number; ghost: boolean;
+  lastFire: number; locked: [number, number] | null; next: number; under: boolean; enraged: boolean; trail: number[][] }
+/** Prototype flights that are existing flight patterns. */
+const PROTO_MOVES: Record<string, Move> = { dive: "dive", zig: "zigzag", loop: "loop", spiral: "spiral", stagger: "stagger", sweep: "sweep" };
 const MAX_COINS = 300;
 /** Aim assist: shots and the laser lean toward an enemy at most this far off straight ahead. */
 const AIM_CONE = (10 * Math.PI) / 180;
@@ -492,6 +520,11 @@ export class Game {
   private sparks: Spark[] = []; private sparkPts: THREE.Points;
   private rings: Ring[] = [];
   private nextWave = 40; private waveIndex = 0; private lastCog = -1e9;
+  /** Concept lab: the prototype being spawned, group ids, effects on the ship (slowed, aim jammed), the
+   *  speed-up from a drummer, revivals waiting, the last kind destroyed, whether the ship is firing. */
+  private protoSpec: Proto | null = null; private protoGid = 0; slowT = 0; private jamT = 0; private buffT = 0;
+  private revives: { base: Proto; x: number; y: number; at: number; gid: number; i: number; n: number }[] = [];
+  private lastKilled: EnemyKind = "drone"; private playerFiring = false;
   /** Waves sent so far: the enemy sequence follows this, so it is the same on every setting. */
   private waveNo = 0;
   private minuteShown = 0;
@@ -707,7 +740,8 @@ export class Game {
       return;
     }
     const mv = input.move();
-    let speed = 760 * this.speedMul;
+    let speed = 760 * this.speedMul * (this.slowT > 0 ? 0.5 : 1);
+    this.slowT -= dt; this.jamT -= dt; this.buffT -= dt;
     if (input.down("ShiftLeft", "ShiftRight")) speed *= 0.45;
     const a = 1 - Math.exp(-dt / 0.07);
     this.vx += (mv.x * speed - this.vx) * a;
@@ -728,6 +762,7 @@ export class Game {
     // Primaries (all of them, together) on the fire key.
     // Primaries fire by themselves whenever an enemy is on screen (J / Z fires too, e.g. at nothing).
     const firing = input.fire() || (!this.demo && this.targets().length > 0);
+    this.playerFiring = firing;
     if (firing) for (const p of this.primaries) this.fireGun(dt, p);
     // Secondary: its own key, then a cooldown.
     if (input.fire2() && this.secondary && this.secCool <= 0) { this.fireGun(dt, this.secondary); this.secCool = this.cooldown(this.secondary); }
@@ -736,6 +771,7 @@ export class Game {
 
   /** Aim assist: the angle (0 = straight up) toward the nearest enemy within ~10 degrees ahead, else 0. */
   private aimAngle(x: number, y: number): number {
+    if (this.jamT > 0) return 0;  // a signal jammer switches the aim help off
     let best = 0, bestScore = Infinity;
     for (const t of this.targets()) {
       if (t.shielded) continue;
@@ -939,7 +975,7 @@ export class Game {
   private targets(): Target[] {
     const out: Target[] = [];
     for (const e of this.enemies) {
-      if (e.dying > 0 || e.y > HALF_H + e.r * 0.3) continue;
+      if (e.dying > 0 || e.y > HALF_H + e.r * 0.3 || e.pr?.ghost) continue;
       out.push({ ref: e, get x() { return e.x; }, get y() { return e.y; }, r: e.r, shielded: false, alive: () => e.dying <= 0 && this.enemies.includes(e), hit: (d, q, w) => this.hitEnemy(e, d, q, w) });
     }
     const b = this.boss;
@@ -1170,6 +1206,7 @@ export class Game {
           polylines([head, vv([[-4, -14], [0, -23], [4, -14]]), vv([[-15, 0], [15, 0]]), vv([[0, -15], [0, 15]]), vv([[-10, -10], [10, 10]]), vv([[-10, 10], [10, -10]])], false, m));
         r = 18; hp = 3; score = 40; fireMin = 99; fireMax = 99; break;
       }
+      case "proto": { const sp = this.protoSpec!; color = sp.color; r = sp.r; hp = sp.hp; score = 40 + 12 * sp.hp; fireMin = sp.every ?? 99; fireMax = (sp.every ?? 99) * 1.2; g.add(polylines(shapeLines(sp.shape, r), false, M(color, 2.6))); break; }
       case "node": color = 0x33ffee; g.add(polylines([polygon(4, 22), circle(8, 10)], true, M(color, 2.6))); r = 22; hp = 8; score = 60; fireMin = 99; fireMax = 99; spin = 3; break;
     }
     const d = this.difficulty;
@@ -1248,6 +1285,10 @@ export class Game {
 
   private updateEnemies(dt: number) {
     this.bigFight = 0;
+    for (const rv of [...this.revives]) if (this.runTime >= rv.at) {
+      this.revives.splice(this.revives.indexOf(rv), 1);
+      if (this.enemies.some((o) => o.pr?.gid === rv.gid && o.dying <= 0)) { const e = this.spawnProto(rv.base, rv.x, rv.y, rv.i, rv.n, rv.gid); this.burst(e.x, e.y, e.color, 16, 240); }
+    }
     for (const e of [...this.enemies]) {
       if (e.dying > 0) {
         e.dying -= dt;
@@ -1257,10 +1298,11 @@ export class Game {
         if (e.dying <= 0) this.remove(e);
         continue;
       }
-      e.age += dt;
+      e.age += dt * (this.buffT > 0 && !e.pr?.spec.specials?.includes("buff") ? 1.35 : 1);
       const steer = (tx: number, ty: number, sp: number, rate: number) => { const dx = tx - e.x, dy = ty - e.y, l = Math.hypot(dx, dy) || 1, q = 1 - Math.exp(-dt * rate); e.vx += ((dx / l) * sp - e.vx) * q; e.vy += ((dy / l) * sp - e.vy) * q; };
       const hunt = e.age < 8 && this.dead <= 0;
-      if (e.kind === "squid") {
+      if (e.kind === "proto") { this.protoMove(e, dt); if (e.dying > 0) continue; }
+      else if (e.kind === "squid") {
         // Jets: a push toward you every 0.9 s, then it glides and slows.
         if (e.age >= e.tx) { e.tx = e.age + 0.9; const dx = (hunt ? this.sx : e.x) - e.x, dy = (hunt ? this.sy + 40 : -HALF_H - 400) - e.y, l = Math.hypot(dx, dy) || 1, sp = this.shotSpeed(440); e.vx = (dx / l) * sp; e.vy = (dy / l) * sp; }
         const drag = Math.exp(-dt * 2.4); e.vx *= drag; e.vy *= drag;
@@ -1299,7 +1341,7 @@ export class Game {
       else if (e.kind === "jelly") e.obj.scale.set(1 + 0.12 * Math.sin(T * 3.2), 1 - 0.1 * Math.sin(T * 3.2), 1);
       else if (!STEADY.has(e.kind)) e.obj.rotation.set(Math.sin(T * 1.7) * 0.5, Math.cos(T * 1.3) * 0.55, T * e.spin);
       if (e.y < -HALF_H - 200 || e.y > HALF_H + 900 || Math.abs(e.x) > HALF_W + 600) { this.remove(e); continue; }
-      if (this.dead <= 0 && Math.hypot(e.x - this.sx, e.y - this.sy) < e.r + this.ramR) { this.hurt((e.kind === "cog" ? 40 : ["turtlet", "squid", "wasp", "interceptor"].includes(e.kind) ? 12 : 30) * e.dmgMul); if (e.kind !== "cog") this.kill(e, false); continue; }
+      if (this.dead <= 0 && !e.pr?.ghost && Math.hypot(e.x - this.sx, e.y - this.sy) < e.r + this.ramR) { this.hurt((e.kind === "cog" ? 40 : ["turtlet", "squid", "wasp", "interceptor"].includes(e.kind) ? 12 : 30) * e.dmgMul); if (e.kind !== "cog") this.kill(e, false); continue; }
       this.enemyFire(e, dt);
     }
   }
@@ -1362,6 +1404,7 @@ export class Game {
       // Zapper: a bolt, five fast shots in a line straight down.
       case "zapper": for (let i = 0; i < 5; i++) this.eshots.push({ x: e.x, y: e.y - 30 - i * 34, vx: 0, vy: -this.shotSpeed(780), r: 7, color: new THREE.Color(2.4, 2.4, 0.6), dmg: 10 * e.dmgMul, life: 4 }); sfx("lightning", e.x / HALF_W, 0.25); break;
       case "orbiter": this.fireShots(e, ax, ay, 3, 12, 480, new THREE.Color(0.6, 2.4, 0.8), 9); break;
+      case "proto": this.protoFire(e, ax, ay); break;
       case "interceptor": if (e.age < 9) this.fireShots(e, ax, ay, 1, 0, 540, new THREE.Color(0.5, 1.8, 2.4), 8); break;
     }
   }
@@ -1381,7 +1424,10 @@ export class Game {
 
   private hitEnemy(e: Enemy, dmg: number, quiet = false, w: WeaponKind = "pulse") {
     if (e.dying > 0 || e.y > HALF_H + e.r * 0.3) return;  // only once (mostly) on screen
-    const mult = RESIST[e.kind][w] ?? 1;
+    if (e.pr && !this.protoHit(e, dmg, quiet, w)) return;
+    // A shield-giver nearby takes most of the damage off.
+    if (this.enemies.some((o) => o !== e && o.dying <= 0 && o.pr?.spec.specials?.includes("aura") && Math.hypot(o.x - e.x, o.y - e.y) < 210)) dmg *= 0.3;
+    const mult = (e.pr ? e.pr.spec.takes?.[w] : RESIST[e.kind][w]) ?? 1;
     e.hp -= dmg * mult;
     this.noteResist(PLURAL[e.kind] ?? e.kind.toUpperCase() + "S", w, mult, e.x, e.y, quiet);
     // Beams and pools hit every frame: flash and click only now and then.
@@ -1467,6 +1513,7 @@ export class Game {
     for (const m of e.mats) m.color.setRGB(0.35, 0.36, 0.4);
     e.dying = 0.7;
     e.obj.visible = true;  // (a blinker may have been mid-flicker)
+    if (e.pr) this.protoDeath(e, scored); else this.lastKilled = e.kind;
     if (e.kind === "splitter" && !e.fragment) {
       this.currentGroup = e.group;  // the fragments belong to the same wave
       [-200, 0, 200].forEach((d, i) => this.spawn("splitter", e.x, e.y, 1, d, true, e.rng.int(1, 1e9) + i));
@@ -1501,7 +1548,7 @@ export class Game {
       for (const [ox, oy] of sec.at) {
         const mat = lineMaterial(sec.color, 3.5, 2.4);
         const obj = new THREE.Group();
-        obj.add(polylines(sec.shape(sec.r), true, mat));
+        obj.add(polylines(sec.shape(sec.r), !kind.startsWith("cb"), mat));
         const shieldMat = lineMaterial(0x6688ff, 2, 0.9);
         const shield = polylines([circle(sec.r + 16, 48)], true, shieldMat);
         obj.add(shield);
@@ -1511,7 +1558,7 @@ export class Game {
         parts.push({ kind: "core", label: sec.name, ox, oy, r: sec.r, hp, maxHp: hp, stage, obj, mat, shieldMat, shield, alive: true, fireT: 0 });
       }
     });
-    frame.add(polylines(def.outline(), true, frameMat));
+    frame.add(polylines(def.outline(), !kind.startsWith("cb"), frameMat));
     let head: THREE.Object3D | null = null;
     if (kind === "turtle") {
       head = polylines([vv(Array.from({ length: 13 }, (_, i) => { const a = Math.PI + (i / 12) * Math.PI; return [Math.cos(a) * 66, Math.sin(a) * 66]; }))], true, frameMat);
@@ -1687,6 +1734,7 @@ export class Game {
     if (!b) return;
     b.age += dt;
     this.bigFight = 1;
+    const def = BOSS_DEFS[b.kind];
     // Bosses don't leave: the longer a fight lasts, the angrier they get.
     const rage = this.demo ? 0 : Math.min(4, Math.max(0, Math.floor((b.age - 120) / 45) + 1));
     if (rage > b.rage) { b.rage = rage; this.say(rage === 1 ? `${b.name} IS ENRAGED - IT HITS HARDER` : `${b.name} RAGE x${rage}`, 2.5); sfx("warning", 0, 1, 0.8); this.flash = Math.max(this.flash, 0.25); }
@@ -1701,7 +1749,14 @@ export class Game {
     else if (b.kind === "turtle") { tx = cx + Math.sin(T * 0.22) * sway * 0.8 + wave(25, 0.9, 1.7, 2); ty = home - Math.abs(Math.sin(T * 1.4)) * 18; }  // a crawl that bobs with each step
     else if (b.kind === "kraken") { tx = cx + (this.demo ? 60 : 150) * Math.sin(T * 0.25); ty = home + 30 + 28 * Math.sin(T * 0.8) + 10 * Math.sin(T * 2.1); }  // drifting, pulsing like a swimmer
     else if (b.kind === "mothership") { tx = cx + (this.demo ? 80 : 230) * Math.sin(T * 0.17); ty = home + 20 + 8 * Math.sin(T * 0.5); }  // a slow, heavy glide
-    else if (b.kind === "hive") {
+    else if (def.move === "anchored") { tx = cx + wave(60, 0.3, 0.8, 0); ty = home + 10 + wave(16, 0.6, 1.3, 1); }
+    else if (def.move === "edges") { tx = cx + (this.demo ? 120 : 330) * Math.cos(T * 0.4); ty = home - 40 + 60 * Math.sin(T * 0.8); }
+    else if (def.move === "drift") { tx = cx + (this.demo ? 60 : 150) * Math.sin(T * 0.25); ty = home + 30 + 28 * Math.sin(T * 0.8); }
+    else if (def.move === "blink") {
+      if (T >= b.goal[2]) { b.goal = [cx + b.rng.range(-1, 1) * (this.demo ? 90 : 300), home + b.rng.range(-40, 20), T + 3]; this.burst(b.x, b.y, new THREE.Color(def.color), 14, 260); b.x = b.goal[0]; b.y = b.goal[1]; b.vx = b.vy = 0; this.burst(b.x, b.y, new THREE.Color(def.color), 14, 260); }
+      tx = b.goal[0]; ty = b.goal[1];
+    }
+    else if (b.kind === "hive" || def.move === "dart") {
       // Darts: a new spot every couple of seconds, with an insect's quick jitter.
       if (T >= b.goal[2]) b.goal = [cx + b.rng.range(-1, 1) * (this.demo ? 70 : 220), home + b.rng.range(-30, 25), T + b.rng.range(2.2, 3.2)];
       tx = b.goal[0] + Math.sin(T * 13) * 5; ty = b.goal[1] + Math.sin(T * 17) * 4;
@@ -1732,7 +1787,7 @@ export class Game {
       if (c.t > 1.6) b.charge = null;
       b.vx = (tx - b.x) / Math.max(dt, 1e-4); b.vy = 0;
       b.x = tx; b.y = ty;
-    } else if (b.kind === "dreadnought" && !b.leaving) {
+    } else if ((b.kind === "dreadnought" || def.move === "pass") && !b.leaving) {
       // Passes: across the screen from one side to the other, then back the other way after a short pause.
       b.passT += dt;
       const P = this.demo ? 4 : 5.5, gap = 0.9, f = clamp(b.passT / P, 0, 1), e = f * f * (3 - 2 * f), far = this.demo ? 260 : HALF_W - 230;  // stays on screen
@@ -1743,7 +1798,8 @@ export class Game {
       if (b.passT > P + gap) { b.passT = 0; b.passDir = -b.passDir; }
     } else {
       // A spring follows the target: eases in, overshoots a touch, settles - it sways rather than slides.
-      const k = b.leaving ? 2.2 : b.kind === "hive" ? 7 : b.kind === "mothership" ? 1.6 : 3.2, damp = b.kind === "hive" ? 4.2 : 2.5;
+      const darty = b.kind === "hive" || def.move === "dart";
+      const k = b.leaving ? 2.2 : darty ? 7 : b.kind === "mothership" ? 1.6 : 3.2, damp = darty ? 4.2 : 2.5;
       b.vx += ((tx - b.x) * k - b.vx * damp) * dt;
       b.vy += ((ty - b.y) * k - b.vy * damp) * dt;
       b.x += b.vx * dt; b.y += b.vy * dt;
@@ -1757,6 +1813,13 @@ export class Game {
     for (const p of b.parts) if ((p.punchT ?? -1) >= 0) this.updatePunch(b, p, dt);
     if (b.kind === "turtle") this.updateTuck(b, dt);
     if (b.kind === "kraken") this.updateTentacles(b, dt, R);
+    if (b.kind !== "turtle" && b.kind !== "warden") { const h = b.attack?.kind === "hide" && b.attack.phase === "fire"; if (h !== b.hidden) { b.hidden = h; this.refreshShields(); } }
+    if (b.attack?.kind === "pull" && b.attack.phase === "fire" && this.dead <= 0) {
+      // Gravity: the ship is drawn toward the boss.
+      const dx = b.x - this.sx, dy = b.y - this.sy, l = Math.hypot(dx, dy) || 1;
+      this.sx = clamp(this.sx + (dx / l) * this.shotSpeed(170) * dt, -HALF_W + 50, HALF_W - 50); this.sy = clamp(this.sy + (dy / l) * this.shotSpeed(170) * dt, -HALF_H + 50, HALF_H - 60);
+      if (Math.random() < 0.6) { const f = Math.random(); this.spark(this.sx + dx * f, this.sy + dy * f, (dx / l) * 300, (dy / l) * 300, 0.3, new THREE.Color(0.8, 0.9, 2.2)); }
+    }
     if (b.kind === "hive") for (const p of b.parts) if (p.label === "WINGS") p.obj.scale.set(1, 0.45 + 0.55 * Math.abs(Math.sin(T * 15)), 1);  // buzzing wings
     if (b.kind === "mothership") for (const p of b.parts) if (p.label === "TURRETS" && p.alive) p.obj.rotation.z = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)) - Math.PI / 2 - R;  // turrets track you
     if (b.kind === "hive" && b.attack?.kind === "gust" && b.attack.phase === "fire") {
@@ -1879,6 +1942,207 @@ export class Game {
     if (p.arm) { p.arm.visible = p.alive && L > 8; p.arm.position.set(p.bx!, p.by!, 0.5); p.arm.rotation.z = Math.atan2(-p.pdx!, p.pdy!); p.arm.scale.set(1, L, 1); }
     if (p.alive && ext > 0 && this.dead <= 0 && Math.hypot(this.sx - (b.x + p.ox), this.sy - (b.y + p.oy)) < p.r * 0.8 + this.hitR) this.hurt(25 * this.rageMul);
     if (t >= 1.1) { p.punchT = -1; p.lx = p.bx!; p.ly = p.by!; if (p.arm) p.arm.visible = false; }
+  }
+
+  // --- Concept lab: prototypes (lab.ts) ---
+  /** One prototype enemy (`depth`: a split piece, smaller and weaker). */
+  private spawnProto(base: Proto, x: number, y: number, i: number, n: number, gid: number, depth = 0): Enemy {
+    const spec = depth ? { ...base, r: base.r * 0.65 ** depth, hp: base.hp * 0.45 ** depth } : base;
+    this.protoSpec = spec;
+    const e = this.spawn("proto", x, y, i % 2 ? -1 : 1, i, depth > 0, 4000 + this.waveIndex++ * 31);
+    this.protoSpec = null;
+    e.pr = { spec, base, i, n, gid, depth, hitT: -9, absorbed: 0, provoked: false, aimT: 0, aimDir: [0, -1], aimKind: "", sprayT: 0, acc: 0, rate: 1, step: 0, spin: 0, ghost: false,
+      lastFire: -9, locked: null, next: 0, under: false, enraged: false, trail: [] };
+    const mv = PROTO_MOVES[spec.move]; if (mv) e.move = mv;
+    return e;
+  }
+  /** A prototype's group as it comes in (and its escorts). */
+  spawnProtoGroup(spec: Proto) {
+    const gid = ++this.protoGid, n = spec.n, top = HALF_H + 70, X = this.demo ? DEMO_X : 0;
+    for (let i = 0; i < n; i++) {
+      let x = X + (i - (n - 1) / 2) * Math.min(90, 600 / n), y = top + (i % 3) * 40;
+      if (spec.move === "wall" || spec.move === "sinewall") { x = -HALF_W + 100 + (i * (2 * HALF_W - 200)) / Math.max(1, n - 1); y = top; }
+      else if (spec.move === "side") { x = (i % 2 ? 1 : -1) * (HALF_W + 60); y = HALF_H - 120 - i * 90; }
+      else if (spec.move === "rise") { x = X + (i - (n - 1) / 2) * 110; y = -HALF_H - 50 - i * 40; }
+      else if (spec.move === "bottom") { x = (i % 2 ? 1 : -1) * (HALF_W + 30); y = -HALF_H + 70; }
+      else if (spec.move === "flock") { x = X + (Math.random() - 0.5) * 220; y = top + Math.random() * 90; }
+      else if (spec.move === "snake") { x = X; y = top; }
+      this.spawnProto(spec, x, y, i, n, gid);
+    }
+    if (spec.with) for (let k = 0; k < spec.with[1]; k++) this.spawn(spec.with[0], X + (k - (spec.with[1] - 1) / 2) * 120, top + 60 + k * 50, k % 2 ? 1 : -1, 0, false, 5100 + this.waveIndex++ * 7);
+  }
+  /** How a prototype flies (its spec's move), then its tricks. */
+  private protoMove(e: Enemy, dt: number) {
+    const P = e.pr!, sp = P.spec, t = e.age * e.pace, side = e.side, hunt = this.dead <= 0, cx = this.demo ? DEMO_X : 0;
+    const steer = (tx: number, ty: number, v: number, rate: number) => { const dx = tx - e.x, dy = ty - e.y, l = Math.hypot(dx, dy) || 1, q = 1 - Math.exp(-dt * rate); e.vx += ((dx / l) * v - e.vx) * q; e.vy += ((dy / l) * v - e.vy) * q; };
+    const go = () => { e.x += e.vx * dt; e.y += e.vy * dt; };
+    const lock = () => { if (!P.locked) { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; P.locked = [dx / l, dy / l]; } return P.locked; };
+    switch (sp.move) {
+      case "drift": e.x = e.sx + Math.sin(t * 1.2 + P.i) * 30; e.y = e.sy - 95 * t; break;
+      case "fall": e.x = e.sx + side * 70 * t; e.y = e.sy - 230 * t; break;
+      case "wall": e.x = e.sx; e.y = e.sy - 85 * t; break;
+      case "sinewall": e.x = e.sx; e.y = e.sy - 75 * t + 55 * Math.sin(t * 2.2 + e.sx * 0.012); break;
+      case "rise": e.x = e.sx + 40 * Math.sin(t * 1.5 + P.i); e.y = e.sy + 120 * t; break;
+      case "side": e.x = e.sx + side * 300 * t; e.y = e.sy - 15 * t + 20 * Math.sin(t * 2); break;
+      case "hover": { const In = 2.5, H = 9, k = 0.47; e.x = e.sx + side * 260 * k * Math.sin(t * 0.8); e.y = e.sy + (-330 * Math.min(t, In) - 22 * clamp(t - In, 0, H) - 420 * Math.max(0, t - In - H)) * k; break; }
+      case "top": { const y0 = HALF_H - 110 - (P.i % 2) * 60; e.y = t < 12 ? Math.max(y0, e.sy - 300 * t) : y0 - 300 * (t - 12); e.x = e.sx + side * 220 * Math.sin(t * 0.5); break; }
+      case "lurk": { const x0 = side * (HALF_W - 100), y0 = HALF_H * 0.35 - P.i * 90, f = Math.min(1, t / 1.5); e.x = e.sx + (x0 - e.sx) * f; e.y = e.sy + (y0 - e.sy) * f + 18 * Math.sin(t * 1.3) - (t > 12 ? 300 * (t - 12) : 0); break; }
+      case "pend": { const y0 = HALF_H - 150; e.y = t < 13 ? Math.max(y0 + 30 * Math.sin(t * 2.8), e.sy - 300 * t) : y0 - 260 * (t - 13); e.x = cx + (P.i - (P.n - 1) / 2) * 200 + 320 * Math.sin(t * 1.4 + P.i); break; }
+      case "flock": { const fx = cx + 380 * Math.sin(t * 0.45 + P.gid), fy = 150 + 110 * Math.sin(t * 0.9 + P.gid) - Math.max(0, t - 14) * 120; steer(fx + 95 * Math.cos(P.i * 2.4 + t * 1.3), fy + 70 * Math.sin(P.i * 1.7 + t * 1.1), 520, 3); go(); break; }
+      case "pack": case "orbit": { if (t < 3 + P.i * 0.5 && hunt) { const a = t * 1.6 + (P.i * Math.PI * 2) / P.n; steer(this.sx + Math.cos(a) * 230, this.sy + Math.sin(a) * 230, 420, 3); } else { const [lx, ly] = lock(); e.vx = lx * 560; e.vy = ly * 560; } go(); break; }
+      case "chase": steer(hunt && t < 12 ? this.sx : e.x, hunt && t < 12 ? this.sy : -HALF_H - 500, 190, 1.4); go(); break;
+      case "school": if (!P.provoked && t < 12) { e.x = e.sx + 60 * Math.sin(t + P.i); e.y = Math.max(HALF_H * 0.3 + (P.i % 3) * 40, e.sy - 200 * t); e.vx = e.vy = 0; } else { steer(hunt ? this.sx : e.x, hunt ? this.sy : -HALF_H - 500, 430, 3); go(); } break;
+      case "approach": steer(t < 10 ? this.sx : e.x, t < 10 ? this.sy + 250 : HALF_H + 500, 260, 2); go(); break;
+      case "dart": { if (t >= P.next) { P.next = t + 2.4; const tx = clamp(this.sx + (Math.random() - 0.5) * 500, -HALF_W + 80, HALF_W - 80), ty = clamp(this.sy + 200 + Math.random() * 200, -100, HALF_H - 80); e.vx = (tx - e.x) * 2.2; e.vy = (ty - e.y) * 2.2; e.fire = Math.min(e.fire, 0.5); } const dr = Math.exp(-dt * 3); e.vx *= dr; e.vy *= dr; go(); if (t > 14) e.y += 300 * dt; break; }
+      case "jet": { if (t >= P.next) { P.next = t + 0.9; const dx = (hunt ? this.sx : e.x) - e.x, dy = (hunt ? this.sy + 60 : -HALF_H - 400) - e.y, l = Math.hypot(dx, dy) || 1; e.vx = (dx / l) * 420; e.vy = (dy / l) * 420; } const dr = Math.exp(-dt * 2.4); e.vx *= dr; e.vy *= dr; go(); break; }
+      case "blink": {
+        const yb = Math.max(HALF_H - 200, e.sy - 300 * t);
+        if (t >= P.next) { if (P.next > 0) { this.burst(e.x, e.y, e.color, 10, 200); e.ox = clamp(this.sx + (Math.random() - 0.5) * 600, -HALF_W + 100, HALF_W - 100) - e.sx; e.oy = Math.random() * 200 - 100; e.fire = 0.3; } P.next = t + 2.6; }
+        e.x = e.sx + e.ox; e.y = yb + e.oy - (t > 14 ? 300 * (t - 14) : 0);
+        e.obj.visible = P.next - t > 0.45 || Math.floor(t * 18) % 2 === 0;
+        break;
+      }
+      case "mirror": e.x = clamp(-this.sx + 2 * cx, -HALF_W + 60, HALF_W - 60); e.y = t < 14 ? Math.max(HALF_H - 140, e.sy - 300 * t) : HALF_H - 140 + 300 * (t - 14); break;
+      case "bounce": { if (P.step === 0) { e.vx = side * 260; e.vy = -200; P.step = 1; } go(); if (Math.abs(e.x) > HALF_W - 40) { e.vx = -e.vx; e.x = clamp(e.x, -HALF_W + 40, HALF_W - 40); } if (t < 14 && (e.y < -60 || e.y > HALF_H - 40)) { e.vy = -e.vy; e.y = clamp(e.y, -60, HALF_H - 40); } break; }
+      case "bottom": { if (P.step === 0) { e.vx = side * 330; P.step = 1; } e.x += e.vx * dt; e.y = -HALF_H + 70 - (t > 14 ? 200 * (t - 14) : 0); if (Math.abs(e.x) > HALF_W - 40 && t > 1) { e.vx = -e.vx; e.x = clamp(e.x, -HALF_W + 40, HALF_W - 40); } break; }
+      case "rush": {
+        if (t < 1.1) { e.x = e.sx; e.y = e.sy - 260 * t; if (hunt && Math.random() < 0.5) { const f = Math.random(); this.spark(e.x + (this.sx - e.x) * f, e.y + (this.sy - e.y) * f, 0, 0, 0.12, new THREE.Color(2.4, 0.3, 0.3)); } }
+        else { const [lx, ly] = lock(); e.x += lx * 620 * dt; e.y += ly * 620 * dt; }
+        break;
+      }
+      case "flee": { const away = Math.sign(e.x - this.sx) || 1; e.x = clamp(e.x + away * (120 + 40 * t) * dt, -HALF_W + 50, HALF_W - 50); e.y = t < 9 ? Math.max(HALF_H * 0.25, e.y - 220 * dt) : e.y + 260 * dt; break; }
+      case "dodge": { const y0 = HALF_H - 180; e.y = t < 14 ? Math.max(y0, e.sy - 300 * t) : y0 - 300 * (t - 14); const close = Math.abs(e.x - this.sx) < 110, want = close ? e.x + (Math.sign(e.x - this.sx) || 1) * 200 : this.sx + side * 150; e.x = clamp(e.x + clamp(want - e.x, -380 * dt, 380 * dt), -HALF_W + 60, HALF_W - 60); break; }
+      case "burrow": {
+        const under = t % 4.4 < 2.2 && t < 14;
+        if (under) { P.ghost = true; e.obj.visible = false; P.under = true; e.x += clamp(this.sx - e.x, -320 * dt, 320 * dt); e.y = this.sy - 40; if (Math.random() < 0.6) this.spark(e.x + (Math.random() - 0.5) * 30, e.y - 20, 0, 40, 0.3, new THREE.Color(1.6, 1.2, 0.5)); }
+        else { if (P.under) { P.under = false; e.y = this.sy + 60; this.burst(e.x, e.y, e.color, 14, 260); this.protoFire(e, 0, 1); } P.ghost = false; e.obj.visible = true; e.y += (t > 14 ? 200 : 40) * dt; }
+        break;
+      }
+      case "snake": { const k = 0.47, tt = Math.max(0, t - P.i * 0.22), s = P.gid % 2 ? 1 : -1; e.x = e.sx + s * 320 * k * Math.sin(tt * 1.6); e.y = e.sy - 380 * k * tt; break; }
+      default: { const [px, py] = this.path(e, t); e.x = e.sx + px + e.ox; e.y = e.sy + py + e.oy; }
+    }
+    // Tricks that run all the time.
+    const sx = sp.specials ?? [];
+    if (sx.includes("phase")) { const off = Math.floor(t / 2) % 2 === 1; P.ghost = off; e.obj.visible = !off || Math.floor(t * 10) % 2 === 0; }
+    if (sx.includes("invisible")) e.obj.visible = this.runTime - P.lastFire < 0.7 || Math.sin(t * 2.2 + P.i) > 0.75;
+    if (sx.includes("regen") && this.runTime - P.hitT > 1) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.05 * dt);
+    if (sx.includes("pull") && this.dead <= 0) {
+      const pulls = sx.filter((s) => s === "pull").length, dx = e.x - this.sx, dy = e.y - this.sy, l = Math.hypot(dx, dy) || 1;
+      if (l < 650) { this.sx = clamp(this.sx + (dx / l) * 110 * pulls * dt, -HALF_W + 50, HALF_W - 50); this.sy = clamp(this.sy + (dy / l) * 110 * pulls * dt, -HALF_H + 50, HALF_H - 60); }
+      if (Math.random() < 0.4) { const a = Math.random() * Math.PI * 2; this.spark(e.x + Math.cos(a) * 160, e.y + Math.sin(a) * 160, -Math.cos(a) * 300, -Math.sin(a) * 300, 0.4, new THREE.Color(0.8, 0.9, 2.2)); }
+    }
+    if (sx.includes("heal")) { let best: Enemy | null = null, bd = 420; for (const o of this.enemies) { if (o === e || o.dying > 0) continue; const d = Math.hypot(o.x - e.x, o.y - e.y); if (d < bd && o.hp < o.maxHp) { bd = d; best = o; } } if (best) { best.hp = Math.min(best.maxHp, best.hp + best.maxHp * 0.08 * dt); if (Math.random() < 0.5) { const f = Math.random(); this.spark(e.x + (best.x - e.x) * f, e.y + (best.y - e.y) * f, 0, 0, 0.15, new THREE.Color(0.4, 2.4, 0.8)); } } }
+    if (sx.includes("buff")) this.buffT = 0.2;
+    if (sx.includes("jam")) this.jamT = 0.2;
+    if (sx.includes("slowAura") && Math.hypot(e.x - this.sx, e.y - this.sy) < 170) this.slowT = Math.max(this.slowT, 0.3);
+    if (sx.includes("timebomb") && t > 4.5) { for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; this.fireShots(e, Math.cos(a), Math.sin(a), 1, 0, 300, new THREE.Color(0.8, 2.2, 2.4), 9); } this.kill(e, false); return; }
+    if (sx.includes("enrage") && !P.enraged && e.hp < e.maxHp * 0.5) { P.enraged = true; e.fireMin *= 0.5; e.fireMax *= 0.5; for (const m of e.mats) m.color.lerp(new THREE.Color(2.4, 0.3, 0.3), 0.6); }
+    if (sx.includes("charge") && P.enraged) { const [lx, ly] = lock(); e.sx += lx * 480 * dt; e.sy += ly * 480 * dt; }
+    if (sx.includes("fence") && P.i % 2 === 0) {
+      // A laser line to its partner: it hurts.
+      const mate = this.enemies.find((o) => o !== e && o.dying <= 0 && o.pr?.gid === P.gid && o.pr.i === P.i + 1);
+      if (mate) {
+        for (let k = 0; k < 3; k++) { const f = Math.random(); this.spark(e.x + (mate.x - e.x) * f, e.y + (mate.y - e.y) * f, 0, 0, 0.08, new THREE.Color(2.4, 0.3, 0.8)); }
+        const vx = mate.x - e.x, vy = mate.y - e.y, L2 = vx * vx + vy * vy || 1, f = clamp(((this.sx - e.x) * vx + (this.sy - e.y) * vy) / L2, 0, 1);
+        if (this.dead <= 0 && Math.hypot(e.x + vx * f - this.sx, e.y + vy * f - this.sy) < 12 + this.hitR) this.hurt(12 * e.dmgMul);
+      }
+    }
+    if (sx.includes("echo")) {
+      // Its echo flies the same path two seconds later, and hurts too.
+      if (Math.floor(e.age * 10) !== Math.floor((e.age - dt) * 10)) P.trail.push([e.x, e.y]);
+      if (P.trail.length > 20) { const [hx, hy] = P.trail[P.trail.length - 20]; this.spark(hx, hy, 0, 0, 0.12, new THREE.Color(2.4, 1, 2)); if (this.dead <= 0 && Math.hypot(hx - this.sx, hy - this.sy) < e.r + this.hitR) this.hurt(10 * e.dmgMul); }
+    }
+    // An aimed shot being lined up (sniper, railgun): a dotted line, locked for the last 0.3 s.
+    if (P.aimT > 0) {
+      P.aimT -= dt;
+      if (P.aimKind === "snipe" && P.aimT > 0.3) { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; P.aimDir = [dx / l, dy / l]; }
+      const [dx, dy] = P.aimDir;
+      for (let k = 0; k < 3; k++) { const d = 40 + Math.random() * 900; this.spark(e.x + dx * d, e.y + dy * d, 0, 0, 0.06, P.aimT < 0.3 ? new THREE.Color(2.6, 2.6, 2.6) : new THREE.Color(2.4, 0.2, 0.3)); }
+      if (P.aimT <= 0) {
+        if (P.aimKind === "rail") for (let k = 0; k < 7; k++) this.eshots.push({ x: e.x, y: e.y - 30 - k * 40, vx: 0, vy: -this.shotSpeed(1100), r: 9, color: new THREE.Color(2.6, 0.5, 0.7), dmg: 14 * e.dmgMul, life: 3 });
+        else this.eshots.push({ x: e.x + dx * 30, y: e.y + dy * 30, vx: dx * this.shotSpeed(950), vy: dy * this.shotSpeed(950), r: 8, color: new THREE.Color(2.6, 2.6, 2.6), dmg: 18 * e.dmgMul, life: 3 });
+        sfx("laser", e.x / HALF_W, 0.4, 1.4);
+      }
+    }
+    // A sweeping spray (gatling, pylon).
+    if (P.sprayT > 0) { P.sprayT -= dt; P.acc += dt; while (P.acc > 0.08) { P.acc -= 0.08; const ang = -Math.PI / 2 + Math.sin(P.sprayT * 2.4) * 1.0; this.fireShots(e, Math.cos(ang), Math.sin(ang), 1, 0, 460, new THREE.Color(sp.color).multiplyScalar(2.2), 8); } }
+  }
+  /** A prototype's attack (its spec's fire, or `code`). */
+  private protoFire(e: Enemy, ax: number, ay: number, code?: string) {
+    const P = e.pr!, raw = code ?? P.spec.fire ?? "";
+    if (!raw) return;
+    P.lastFire = this.runTime;
+    const slow = raw.includes("!slow"), [c, a, b, v] = raw.replace("!slow", "").split(":");
+    const col = new THREE.Color(P.spec.color).multiplyScalar(2.2), n0 = this.eshots.length, dm = e.dmgMul;
+    switch (c) {
+      case "aim": this.fireShots(e, ax, ay, +a || 1, +b || 0, +v || 480, col, 9); break;
+      case "fan": this.fireShots(e, ax, ay, +a || 7, 15, 380, col, 9); break;
+      case "ring": { const n = +a || 8; for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2 + P.spin; this.fireShots(e, Math.cos(t), Math.sin(t), 1, 0, 240, col, 10); } P.spin += 0.2; break; }
+      case "spiral": P.spin += 0.35; for (const k of [0, Math.PI]) this.fireShots(e, Math.cos(P.spin + k), Math.sin(P.spin + k), 1, 0, 280, col, 9); break;
+      case "down": { const n = +a || 3; for (let i = 0; i < n; i++) this.eshots.push({ x: e.x + (i - (n - 1) / 2) * 30, y: e.y - e.r, vx: 0, vy: -this.shotSpeed(460), r: 8, color: col.clone(), dmg: 10 * dm, life: 5 }); break; }
+      case "bounce": this.fireShots(e, ax, ay, 1, 0, 420, col, 10); this.eshots[this.eshots.length - 1].bounce = +a || 2; break;
+      case "seek": for (const s of [-1, 1]) this.eshots.push({ x: e.x + s * 20, y: e.y, vx: s * 200, vy: -80, r: 10, color: new THREE.Color(2.4, 1, 0.2), dmg: 12 * dm, life: 5, homing: 1.6 }); break;
+      case "flak": { const sp = this.shotSpeed(420), d = Math.max(150, e.y - this.sy - 40); this.eshots.push({ x: e.x, y: e.y, vx: 0, vy: -sp, r: 12, color: new THREE.Color(2.4, 2, 0.5), dmg: 10 * dm, life: 6, fuse: d / sp }); break; }
+      case "snipe": case "rail": P.aimT = 0.9; P.aimKind = c; P.aimDir = c === "rail" ? [0, -1] : [ax, ay]; break;
+      case "mortar": {
+        const T = 1.3, g = 520, tx = this.sx, ty = this.sy;
+        this.eshots.push({ x: e.x, y: e.y, vx: (tx - e.x) / T, vy: (ty - e.y) / T + 0.5 * g * T, r: 13, color: new THREE.Color(2.4, 1.4, 0.4), dmg: 14 * dm, life: T + 0.05, grav: g });
+        for (let i = 0; i < 10; i++) { const q = (i / 10) * Math.PI * 2; this.spark(tx + Math.cos(q) * 40, ty + Math.sin(q) * 40, 0, 0, T, new THREE.Color(2.4, 0.4, 0.3)); }
+        break;
+      }
+      case "spray": P.sprayT = 1.6; break;
+      case "mine": this.eshots.push({ x: e.x, y: e.y - 20, vx: 0, vy: -95, r: 15, color: new THREE.Color(2.4, 2, 0.4), dmg: 18 * dm, life: 9, fuse: 1.6 + Math.random() * 0.6 }); break;
+      case "spawn": {
+        if (this.enemies.length > 14) break;
+        const kind: EnemyKind = a === "recall" ? this.lastKilled : a === "random" ? (["drone", "fighter", "splitter", "burster"] as EnemyKind[])[Math.floor(Math.random() * 4)] : (a as EnemyKind);
+        if (kind === "proto" || kind === "node" || kind === "worm") break;
+        const m = this.spawn(kind, e.x, e.y - 30, Math.random() < 0.5 ? 1 : -1, 0, false, 4200 + this.waveIndex++ * 13); this.burst(m.x, m.y, m.color, 8, 160);
+        break;
+      }
+      case "bolt": for (let i = 0; i < 5; i++) this.eshots.push({ x: e.x, y: e.y - 30 - i * 34, vx: 0, vy: -this.shotSpeed(780), r: 7, color: new THREE.Color(2.4, 2.4, 0.6), dmg: 10 * dm, life: 4 }); sfx("lightning", e.x / HALF_W, 0.25); break;
+      case "ink": this.eshots.push({ x: e.x, y: e.y, vx: ax * this.shotSpeed(240), vy: ay * this.shotSpeed(240), r: 18, color: new THREE.Color(1.2, 0.4, 2.2), dmg: 10 * dm, life: 6, fuse: 1.1, look: "ink" }); break;
+      case "trail": case "wall": this.eshots.push({ x: e.x, y: e.y, vx: 0, vy: 0, r: c === "wall" ? 12 : 10, color: col.clone(), dmg: 10 * dm, life: c === "wall" ? 5 : 3 }); break;
+      case "smoke": this.eshots.push({ x: e.x, y: e.y, vx: 0, vy: -30, r: 60, color: new THREE.Color(0.3, 0.3, 0.36), dmg: 0, life: 4 }); break;
+      case "row": { const y = clamp(this.sy + (Math.random() - 0.5) * 200, -HALF_H + 80, 100), dir = e.x < 0 ? 1 : -1; for (let i = 0; i < 6; i++) this.eshots.push({ x: e.x - dir * i * 40, y, vx: dir * this.shotSpeed(520), vy: 0, r: 9, color: col.clone(), dmg: 10 * dm, life: 5 }); break; }
+      case "ramp": { P.rate++; this.fireShots(e, ax, ay, 1, 0, 480, col, 9); if (P.rate >= 7) { P.rate = 1; e.fire = 3; this.burst(e.x, e.y, new THREE.Color(2.4, 0.5, 0.2), 12, 200); } else e.fire = (P.spec.every ?? 1.2) / P.rate; break; }
+      case "emp": for (let i = 0; i < 8; i++) { const t = (i / 8) * Math.PI * 2; this.fireShots(e, Math.cos(t), Math.sin(t), 1, 0, 230, new THREE.Color(0.4, 2.4, 2.4), 11); this.eshots[this.eshots.length - 1].emp = true; } break;
+      case "arp": { const k = P.step++ % 8, ang = -Math.PI / 2 + (k < 4 ? k : 7 - k) * 0.22 - 0.33; this.fireShots(e, Math.cos(ang), Math.sin(ang), 1, 0, 420, col, 8); break; }
+      case "random": this.protoFire(e, ax, ay, ["aim:3:12", "ring:10", "down:5", "fan:7", "mine", "spiral"][Math.floor(Math.random() * 6)]); return;
+      case "rift": this.protoFire(e, ax, ay, "ring:8"); return;
+      case "reverse": for (const s of this.eshots) { s.vx = -s.vx; s.vy = -s.vy; } this.flash = Math.max(this.flash, 0.15); break;
+      case "breath": this.fireShots(e, ax, ay, 9, 6, 260, new THREE.Color(2.6, 0.8, 0.2), 10); break;
+      case "burst": e.burst = +a || 3; e.burstT = 0; break;
+      case "copy": if (this.playerFiring) this.eshots.push({ x: e.x, y: e.y - 30, vx: 0, vy: -this.shotSpeed(700), r: 7, color: new THREE.Color(2.4, 0.4, 0.4), dmg: 8 * dm, life: 3 }); break;
+    }
+    if (slow) for (let i = n0; i < this.eshots.length; i++) this.eshots[i].slow = true;
+  }
+  /** A hit on a prototype: its tricks may stop it (returns false). */
+  private protoHit(e: Enemy, dmg: number, quiet: boolean, w: WeaponKind): boolean {
+    const P = e.pr!, sx = P.spec.specials ?? [];
+    if (P.ghost) return false;
+    P.hitT = this.runTime;
+    if (P.spec.move === "school" && !P.provoked) for (const o of this.enemies) if (o.pr?.gid === P.gid) o.pr.provoked = true;
+    const blocked = (sx.includes("front") && w !== "lava" && w !== "shock" && w !== "missile" && Math.abs(this.sx - e.x) < e.r * 1.4 && this.sy < e.y) || (sx.includes("repel") && w === "pulse");
+    if (blocked) { if (!quiet) this.burst(e.x, e.y - e.r, new THREE.Color(0.6, 0.8, 2.2), 4, 160); return false; }
+    if (sx.includes("reflect") && (w === "pulse" || w === "laser")) {
+      if (!quiet || Math.random() < 0.05) { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; this.fireShots(e, dx / l, dy / l, 1, 0, 520, new THREE.Color(2.4, 2.4, 2.6), 8); }
+      return false;
+    }
+    if (sx.includes("absorb")) { P.absorbed += dmg; if (P.absorbed > e.maxHp * 0.8) { P.absorbed = 0; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; this.fireShots(e, Math.cos(a), Math.sin(a), 1, 0, 300, new THREE.Color(2.6, 2.6, 2.6), 10); } } }
+    return true;
+  }
+  /** A prototype destroyed: splits, explosions, rewards, nets and revivals. */
+  private protoDeath(e: Enemy, scored: boolean) {
+    const P = e.pr!, sx = P.spec.specials ?? [];
+    if (sx.includes("explode")) {
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; this.fireShots(e, Math.cos(a), Math.sin(a), 1, 0, 300, new THREE.Color(P.spec.color).multiplyScalar(2.2), 9); }
+      if (sx.includes("volatile")) for (const o of [...this.enemies]) if (o !== e && o.dying <= 0 && Math.hypot(o.x - e.x, o.y - e.y) < 170) this.hitEnemy(o, 30, true, "lava");
+    }
+    if (sx.includes("split") && P.depth < 2) for (const s of [-1, 1]) { const c = this.spawnProto(P.base, e.x + s * 24, e.y, P.i, P.n, P.gid, P.depth + 1); c.sx += s * 30; }
+    if (sx.includes("coins") && scored) this.dropCoins(e.x, e.y, 120);
+    if (sx.includes("battery")) this.secCool = 0;
+    if (sx.includes("net") && P.i === 0) for (const o of [...this.enemies]) if (o !== e && o.dying <= 0 && o.pr?.gid === P.gid) this.kill(o, scored);
+    if (sx.includes("revive") && this.enemies.some((o) => o !== e && o.dying <= 0 && o.pr?.gid === P.gid)) this.revives.push({ base: P.base, x: e.x, y: e.y, at: this.runTime + 3, gid: P.gid, i: P.i, n: P.n });
   }
 
   /** A boss's minions: `n` of a kind from a spot on the boss (at most 10 minions out at once). */
@@ -2015,6 +2279,11 @@ export class Game {
       case "swarm": if (every(0.7)) this.minions(b, "wasp", 2, 0, 150); break;
       case "eggs":
         if (every(0.65)) { const x = b.x + b.rng.range(-60, 60) * b.scale, y = b.y + 150 * b.scale; this.eshots.push({ x, y, vx: b.rng.range(-140, 140), vy: -70, r: 14, color: new THREE.Color(2.4, 1.6, 0.5), dmg: 10, life: 9, fuse: b.rng.range(1.4, 2), look: "egg" }); }
+        break;
+      case "minions": if (every(0.8)) this.minions(b, BOSS_DEFS[b.kind].minion ?? "drone", 2, 0, -60); break;
+      case "balls":
+        // Big bouncing balls (they can be shot down).
+        if (every(0.9)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); this.eshots.push({ x: e.x, y: e.y, vx: ax * this.shotSpeed(330), vy: ay * this.shotSpeed(330), r: 22, color: new THREE.Color(2.2, 2.2, 2.4), dmg: 14, life: 7, bounce: 3, homing: 0.01 }); }
         break;
       case "summon":
         // The older bosses call in help: drones, fighters or blinkers.
@@ -2279,7 +2548,7 @@ export class Game {
         this.drawHits();
         return;
       }
-      if (this.demoT - this.demoSpawnedAt > watch[k]) {
+      if (this.demoT - this.demoSpawnedAt > (watch[k] ?? (k.startsWith("p") ? 7 : 3))) {
         fire = true;
         if (this.boss) {
           const b = this.boss;
@@ -2335,6 +2604,8 @@ export class Game {
 
   private demoSpawn(k: DemoKind) {
     this.demoSpawnedAt = this.demoT;
+    if (/^p\d+$/.test(k)) { const sp = PROTOS[+k.slice(1)]; if (sp) this.spawnProtoGroup(sp); return; }
+    if (/^cb\d+$/.test(k)) { this.spawnBoss(k as BossKind); return; }
     const vars = this.demoMoves(k), v = vars[this.demoVar++ % vars.length];
     this.demoMove = v.move;
     if (vars.length > 1) this.say(`FLIGHT: ${MOVE_NAME[v.move]}${v.where ? "  -  " + v.where : ""}`, 3.5);
@@ -2438,7 +2709,7 @@ export class Game {
       }
     }
     if (burstOut.length) this.eshots.push(...burstOut);
-    const move = (list: Shot[]) => { for (const s of list) { if (s.grav) s.vy -= s.grav * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; } };
+    const move = (list: Shot[]) => { for (const s of list) { if (s.grav) s.vy -= s.grav * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; if (s.bounce && Math.abs(s.x) > HALF_W - 12) { s.vx = -s.vx; s.x = clamp(s.x, -HALF_W + 12, HALF_W - 12); s.bounce--; } } };
     move(this.shots); move(this.eshots);
     // Swept: does the shot's path this frame pass within reach of the target (fast shots can't skip past)?
     const near = (s: Shot, x: number, y: number, reach: number) => {
@@ -2462,7 +2733,7 @@ export class Game {
     for (const s of this.shots) {
       if (s.life <= 0) continue;
       for (const e of this.enemies) {
-        if (e.dying > 0) continue;
+        if (e.dying > 0 || e.pr?.ghost) continue;
         if (s.hitRefs?.has(e)) continue;
         if (near(s, e.x, e.y, e.r + s.r)) {
           if (s.kind === "lava") { this.lavaBurst(s); break; }
@@ -2488,7 +2759,7 @@ export class Game {
     // Lava that reaches the end of its flight bursts where it is.
     for (const s of this.shots) if (s.kind === "lava" && s.life <= 0) this.lavaBurst(s);
     this.updateWeaponFx(dt);
-    if (this.dead <= 0) for (const s of this.eshots) if (near(s, this.sx, this.sy, s.r + this.hitR)) { this.hurt(s.dmg); s.life = 0; }
+    if (this.dead <= 0) for (const s of this.eshots) if (s.dmg > 0 && near(s, this.sx, this.sy, s.r + this.hitR)) { this.hurt(s.dmg); if (s.slow) this.slowT = 2; if (s.emp) this.secCool = Math.max(this.secCool, 5); s.life = 0; }
     const alive = (s: Shot) => s.life > 0 && Math.abs(s.x) < HALF_W + 50 && Math.abs(s.y) < HALF_H + 100;
     this.shots = this.shots.filter(alive);
     this.eshots = this.eshots.filter(alive);

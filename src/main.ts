@@ -18,7 +18,9 @@ import { initAudio, ctx, setRoom, sfx, musicBus } from "./audio";
 import { Input } from "./util";
 import { TouchControls } from "./touch";
 import { enterFullscreen, fullscreenSupported, setupFullscreen } from "./fullscreen";
-import { GALLERY, GALLERY_LEVEL, GALLERY_NOTE } from "./gallery";
+import { GALLERY, GALLERY_LEVEL, GALLERY_NOTE, type GalleryEntry } from "./gallery";
+import { BOSS_PROTOS, LAB, PROTOS } from "./lab";
+import type { DemoKind } from "./game";
 
 // --- Renderer: a fixed 16:9 frame, letterboxed, looking straight down at the play field ---
 const frame = document.getElementById("frame")!;
@@ -205,7 +207,7 @@ function renderMenu() {
   });
   // Extras: the hangar (loadout) and the gallery of enemies and the ship.
   const g = document.createElement("div"); g.className = "group"; g.textContent = "EXTRAS"; listEl.appendChild(g);
-  ["HANGAR: SHIP SET-UP", "GALLERY: ENEMIES & SHIP", "RADIO: MUSIC PLAYER"].forEach((name, k) => {
+  ["HANGAR: SHIP SET-UP", "GALLERY: ENEMIES & SHIP", "RADIO: MUSIC PLAYER", "CONCEPT LAB: 120 NEW IDEAS"].forEach((name, k) => {
     const idx = LEVELS.length + k;
     const d = document.createElement("div");
     d.className = "item" + (menuIndex === idx ? " sel" : "");
@@ -315,6 +317,7 @@ function retryLevel() { if (!game) return; const id = game.level.id, i = LEVELS.
 function startLevel() {
   if (menuIndex === LEVELS.length) { openHangar(); return; }
   if (menuIndex === LEVELS.length + 1) { openGallery(); return; }
+  if (menuIndex === LEVELS.length + 3) { openGallery(true); return; }
   if (menuIndex === LEVELS.length + 2) { openRadio(); return; }
   initAudio();
   ctx?.resume();
@@ -404,8 +407,22 @@ function hangarKeys() {
   if (input.hit("Enter", "NumpadEnter", "Space")) { if (p.pick()) sfx("menuMove"); else sfx("hurt", 0, 0.3); }
 }
 
+// --- Concept lab: the 120 concept prototypes, shown like the gallery ---
+const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
+const LAB_LIST: GalleryEntry[] = LAB.map((l) => ({
+  kind: l.id as DemoKind, name: (l.boss ? "Boss: " : "") + l.name, color: hex(l.boss ? BOSS_PROTOS[l.num]?.color ?? 0xffffff : PROTOS[l.num]?.color ?? 0xffffff),
+  stats: [["Family", l.family], ...(l.header ? [["Theme / threat", l.header] as [string, string]] : []), ["Concept", "#" + l.num + (l.boss ? " of 20 bosses" : " of 100 enemies")]],
+  abilities: l.lines.map(([k, v]) => k.toUpperCase() + ": " + v),
+}));
+const LAB_NOTE = "PROTOTYPE, built from shared building blocks to try the idea: looks, moves and attacks follow the concept; some twists are simplified. Fly the ship (arrows / WASD, J fires) to test it - it can't be destroyed here.";
+let labMode = false;
+const gList = () => (labMode ? LAB_LIST : GALLERY);
+
 // --- Gallery: one entry at a time, shown live on the left, described in the panel on the right ---
-function openGallery() {
+function openGallery(lab = false) {
+  if (lab !== labMode) galleryIndex = 0;
+  labMode = lab;
+  $("gtitle").textContent = lab ? "CONCEPT LAB" : "GALLERY";
   initAudio();
   ctx?.resume();
   sfx("menuSelect");
@@ -424,12 +441,29 @@ function openGallery() {
 }
 
 function showEntry(i: number) {
-  galleryIndex = (i + GALLERY.length) % GALLERY.length;
-  const e = GALLERY[galleryIndex];
+  const list = gList();
+  galleryIndex = (i + list.length) % list.length;
+  const e = list[galleryIndex];
   game?.setDemo(e.kind);
   const tabs = $("gtabs");
   tabs.innerHTML = "";
-  GALLERY.forEach((t, j) => {
+  // In the lab: the families first (A-J and the bosses), then the current family's entries.
+  let shown = list.map((t, j) => [t, j] as [GalleryEntry, number]);
+  if (labMode) {
+    const fam = (j: number) => LAB[j].family, cur = fam(galleryIndex), seen: string[] = [];
+    for (let j = 0; j < LAB.length; j++) if (!seen.includes(fam(j))) {
+      seen.push(fam(j));
+      const f = document.createElement("span"), first = j;
+      f.className = "gfam" + (fam(j) === cur ? " sel" : "");
+      f.textContent = fam(j).split(".")[0].trim();
+      f.title = fam(j);
+      f.onclick = () => { sfx("menuMove"); showEntry(first); };
+      tabs.appendChild(f);
+    }
+    tabs.appendChild(document.createElement("br"));
+    shown = shown.filter(([, j]) => fam(j) === cur);
+  }
+  shown.forEach(([t, j]) => {
     const c = document.createElement("span");
     c.className = "gtab" + (j === galleryIndex ? " sel" : "");
     c.textContent = t.name.replace("Boss: ", "");
@@ -440,10 +474,10 @@ function showEntry(i: number) {
   $("gname").textContent = e.name.toUpperCase();
   ($("gname") as HTMLElement).style.color = e.color;
   ($("gname") as HTMLElement).style.textShadow = `0 0 12px ${e.color}`;
-  $("gcount").textContent = `${galleryIndex + 1} / ${GALLERY.length}`;
+  $("gcount").textContent = `${galleryIndex + 1} / ${list.length}`;
   $("gstats").innerHTML = e.stats.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
   $("gabil").innerHTML = e.abilities.map((a) => `<li>${a}</li>`).join("");
-  $("gnote").textContent = ["ship", "weapons", "fortress", "dreadnought", "warden"].includes(e.kind) ? "" : GALLERY_NOTE;
+  $("gnote").textContent = labMode ? LAB_NOTE : ["ship", "weapons", "fortress", "dreadnought", "warden"].includes(e.kind) ? "" : GALLERY_NOTE;
 }
 
 // --- HUD ---
@@ -533,7 +567,7 @@ function tick(dt: number) {
     hangarKeys();
     world?.update(dt, 120);
   } else if (inMenu) {
-    const n = LEVELS.length + 3;
+    const n = LEVELS.length + 4;
     if (input.hit("ArrowUp", "KeyW")) { menuIndex = (menuIndex + n - 1) % n; sfx("menuMove"); renderMenu(); previewTheme(); }
     if (input.hit("ArrowDown", "KeyS")) { menuIndex = (menuIndex + 1) % n; sfx("menuMove"); renderMenu(); previewTheme(); }
     if (input.hit("ArrowLeft", "KeyA")) { skill = Math.max(0, skill - 1); setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
@@ -575,7 +609,7 @@ function tick(dt: number) {
   }
   // Touch controls: shown while playing (steering only in tunnels), hidden in menus and the pause.
   // (In the gallery the ship can be flown too, while an enemy or mini-boss is shown.)
-  const galleryFly = inGallery && !["ship", "weapons"].includes(GALLERY[galleryIndex].kind);
+  const galleryFly = inGallery && !["ship", "weapons"].includes(gList()[galleryIndex].kind);
   const playing = !!game && !inMenu && (!inGallery || galleryFly) && !inHangar && !paused && !game.done && !game.over;
   const sec = game?.secondary ?? null;
   touch.update(!playing ? "hidden" : game!.tunnel ? "tunnel" : "play", sec ? WEAPONS[sec].name.replace(" CANNON", "") : null, sec && game ? 1 - game.secCool / game.cooldown(sec) : 0);
@@ -717,6 +751,7 @@ initStore().catch(() => {}).then(() => {
 (window as unknown as { neon: unknown }).neon = {
   get game() { return game; }, get inMenu() { return inMenu; }, startLevel: (i: number) => { menuIndex = i; startLevel(); }, simulate,
   gallery: (i: number) => { galleryIndex = i; openGallery(); },
+  lab: (i: number) => { openGallery(true); showEntry(i); },
   hangar: () => { menuIndex = LEVELS.length; startLevel(); },
   touch,
   get loadout() { return loadout; },
