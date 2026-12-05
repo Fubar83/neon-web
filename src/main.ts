@@ -20,7 +20,7 @@ import { TouchControls } from "./touch";
 import { enterFullscreen, fullscreenSupported, setupFullscreen } from "./fullscreen";
 import { GALLERY, GALLERY_LEVEL, GALLERY_NOTE, type GalleryEntry } from "./gallery";
 import { BOSS_PROTOS, LAB, PROTOS, weaponName } from "./lab";
-import type { DemoKind } from "./game";
+import { setDemoWide, type DemoKind } from "./game";
 
 // --- Renderer: a fixed 16:9 frame, letterboxed, looking straight down at the play field ---
 const frame = document.getElementById("frame")!;
@@ -285,7 +285,7 @@ function openMenu() {
   inRadio = false;
   paused = false;
   setConfirm(false);
-  $("gallery").style.display = "none";
+  $("gallery").style.display = "none"; $("gtoggle").style.display = "none"; setDemoWide(false);
   $("hangar").style.display = "none";
   $("msg").style.right = "0";
   if (game) { scene.remove(game.root); game.dispose(); game = null; }
@@ -329,7 +329,7 @@ function startLevel() {
   inHangar = false;
   paused = false;
   setConfirm(false);
-  $("gallery").style.display = "none";
+  $("gallery").style.display = "none"; $("gtoggle").style.display = "none"; setDemoWide(false);
   $("hangar").style.display = "none";
   $("msg").style.right = "0";
   menuEl.style.display = "none";
@@ -412,7 +412,7 @@ const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
 const LAB_LIST: GalleryEntry[] = LAB.map((l) => ({
   kind: l.id as DemoKind, name: (l.boss ? "Boss: " : "") + l.name, color: hex(l.boss ? BOSS_PROTOS[l.num]?.color ?? 0xffffff : PROTOS[l.num]?.color ?? 0xffffff),
   stats: [["Family", l.family], ...(l.header ? [["Theme / threat", l.header] as [string, string]] : []), ["Concept", "#" + l.num + (l.boss ? " of 23 bosses" : " of 105 enemies")],
-    ...(l.boss ? [] : [["Primary", weaponName(PROTOS[l.num]?.fire)], ["Secondary", weaponName(PROTOS[l.num]?.fire2)]] as [string, string][])],
+    ...(l.boss ? [["Signature", (BOSS_PROTOS[l.num]?.sig ?? "-").toUpperCase()]] as [string, string][] : [["Primary", weaponName(PROTOS[l.num]?.fire)], ["Secondary", weaponName(PROTOS[l.num]?.fire2)]] as [string, string][])],
   abilities: l.lines.map(([k, v]) => k.toUpperCase() + ": " + v),
 }));
 const LAB_NOTE = "PROTOTYPE, built from shared building blocks to try the idea: looks, moves and attacks follow the concept; some twists are simplified. Fly the ship (arrows / WASD, J fires) to test it - it can't be destroyed here. Every enemy fires both its weapons.";
@@ -434,6 +434,18 @@ function updateLabWaveLine() {
   if (txt !== shownWave) { shownWave = txt; el.textContent = txt; el.style.display = txt ? "block" : "none"; }
 }
 let labMode = false;
+/** The lab's info drawer: I (or the tab on its edge) hides it, centring the play and freeing the whole screen. */
+let drawerHidden = false;
+function setDrawer(hidden: boolean) {
+  drawerHidden = hidden && labMode && inGallery;
+  const show = inGallery && labMode, t = $("gtoggle") as HTMLElement;
+  $("gallery").style.display = inGallery && !drawerHidden ? "block" : "none";
+  t.style.display = show ? "block" : "none";
+  t.style.right = drawerHidden ? "0" : $("gallery").offsetWidth + "px";
+  t.textContent = drawerHidden ? "SHOW INFO (I)" : "HIDE INFO (I)";
+  $("msg").style.right = inGallery && !drawerHidden ? "31%" : "0";
+  setDemoWide(drawerHidden);
+}
 const gList = () => (labMode ? LAB_LIST : GALLERY);
 
 // --- Gallery: one entry at a time, shown live on the left, described in the panel on the right ---
@@ -456,6 +468,7 @@ function openGallery(lab = false) {
   game = new Game(GALLERY_LEVEL, 1);
   scene.add(game.root);
   showEntry(galleryIndex);
+  setDrawer(drawerHidden);
 }
 
 function showEntry(i: number) {
@@ -579,6 +592,7 @@ function tick(dt: number) {
     if (input.hit("KeyE", "PageDown", "Tab", "GalNext")) { sfx("menuMove"); showEntry(galleryIndex + 1); }
     if (input.hit("KeyQ", "PageUp", "GalPrev")) { sfx("menuMove"); showEntry(galleryIndex - 1); }
     if (input.hit("KeyH")) game.showHits = !game.showHits;
+    if (labMode && input.hit("KeyI", "LabDrawer")) { sfx("menuMove"); setDrawer(!drawerHidden); }
     if (labMode && input.hit("KeyV", "LabWaves")) { labWaveMode = (labWaveMode + 1) % (LAB[galleryIndex].boss ? 2 : 3); sfx("menuSelect"); applyLabWaves(); }
     game.update(dt, input);
     world?.update(dt, 120);
@@ -774,6 +788,7 @@ initStore().catch(() => {}).then(() => {
   get game() { return game; }, get inMenu() { return inMenu; }, startLevel: (i: number) => { menuIndex = i; startLevel(); }, simulate,
   gallery: (i: number) => { galleryIndex = i; openGallery(); },
   lab: (i: number) => { openGallery(true); showEntry(i); },
+  labDrawer: (hidden: boolean) => setDrawer(hidden),
   labWaves: (mode: number) => { labWaveMode = mode; applyLabWaves(); },
   hangar: () => { menuIndex = LEVELS.length; startLevel(); },
   touch,

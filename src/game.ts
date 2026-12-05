@@ -54,6 +54,8 @@ export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle" | "krake
 /** Boss attacks: one at a time, each with a warning first. */
 type AttackKind = "volley" | "fan" | "ring" | "spiral" | "missiles" | "mines" | "grid" | "sweep" | "charge" | "punch" | "hatch" | "hide" | "broadside"
   | "minions" | "pull" | "balls"
+  | "coil" | "crossfire" | "timestop" | "breath" | "mirror" | "orbit" | "web" | "firefall" | "glitch" | "lightning" | "sandwave" | "coral"
+  | "puppets" | "torpedo" | "rainbow" | "eruption" | "deal" | "tilt" | "rewind" | "beat" | "bulwark" | "petals" | "coins"
   | "slam" | "swipe" | "ink" | "squids" | "launch" | "turrets" | "cannon" | "gust" | "acid" | "swarm" | "eggs" | "summon";
 const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> = {
   volley: { name: "AIMED VOLLEYS", warn: 0.7, time: 2.6 },
@@ -84,6 +86,30 @@ const ATTACKS: Record<AttackKind, { name: string; warn: number; time: number }> 
   swarm: { name: "WASP SWARM", warn: 0.5, time: 2.0 },
   eggs: { name: "EGGS - THEY HATCH", warn: 0.6, time: 2.4 },
   summon: { name: "REINFORCEMENTS", warn: 0.6, time: 1.2 },
+  // Concept bosses' signatures: one each.
+  coil: { name: "COIL - BREAK OUT THROUGH THE GAP", warn: 0.8, time: 3.0 },
+  crossfire: { name: "CROSSFIRE - FROM BOTH SIDES", warn: 0.7, time: 2.8 },
+  timestop: { name: "TIME STOP - MOVE WHILE IT'S FROZEN", warn: 0.7, time: 3.4 },
+  breath: { name: "THREE BREATHS - FIRE, ICE, LIGHTNING", warn: 0.7, time: 2.8 },
+  mirror: { name: "YOUR OWN GUNS - TURNED ON YOU", warn: 0.7, time: 2.6 },
+  orbit: { name: "BENT SPACE - THE SHOTS CURVE", warn: 0.7, time: 3.0 },
+  web: { name: "WEBS - THEY STICK AND SLOW YOU (SHOOT THEM)", warn: 0.6, time: 2.4 },
+  firefall: { name: "FIRE FROM ABOVE", warn: 0.6, time: 3.0 },
+  glitch: { name: "CORRUPT DATA - IT REVERSES YOUR CONTROLS", warn: 0.7, time: 2.8 },
+  lightning: { name: "LIGHTNING - MOVE OFF THE FLICKER", warn: 0.5, time: 3.2 },
+  sandwave: { name: "SAND WAVES - FIND THE GAP", warn: 0.8, time: 3.0 },
+  coral: { name: "CORAL WALLS GROW - SHOOT A WAY THROUGH", warn: 0.8, time: 2.2 },
+  puppets: { name: "MIND CONTROL - ITS MINIONS FIRE AS ONE", warn: 0.5, time: 2.6 },
+  torpedo: { name: "TORPEDOES - SHOOT THEM BEFORE THEY BURST", warn: 0.6, time: 2.6 },
+  rainbow: { name: "PRISM SHOTS - THEY SPLIT", warn: 0.7, time: 2.8 },
+  eruption: { name: "ERUPTION - FROM BELOW", warn: 0.8, time: 2.8 },
+  deal: { name: "CARDS - SHOOT THEM BEFORE THEY FLIP", warn: 0.6, time: 2.6 },
+  tilt: { name: "TILT! - EVERYTHING SLIDES", warn: 0.8, time: 2.8 },
+  rewind: { name: "REWIND - IT SENDS YOU BACK", warn: 1.0, time: 2.4 },
+  beat: { name: "ON THE BEAT - FEEL THE RHYTHM", warn: 0.6, time: 3.6 },
+  bulwark: { name: "SHIELD WALLS - FIND THE GAP", warn: 0.8, time: 2.8 },
+  petals: { name: "PETALS - THEY CURL BACK", warn: 0.6, time: 2.8 },
+  coins: { name: "FOOL'S GOLD - THOSE COINS EXPLODE", warn: 0.6, time: 2.6 },
 };
 
 /** A boss: a frame and three sections opened in order (a section can be one or two parts), each with its own attacks. */
@@ -95,6 +121,8 @@ interface BossDef { name: string; color: number; w: number; h: number; outline: 
   move?: string; minion?: EnemyKind;
   /** A rule of its own (concept bosses): walls that grow back, a bloom that opens and closes, an escape timer. */
   twist?: "regrow" | "bloom" | "escape" }
+/** Card suits (the Dealer): spades, hearts, diamonds, clubs. */
+const SUIT_COLOR = [new THREE.Color(0.6, 1.4, 2.6), new THREE.Color(2.6, 0.5, 0.8), new THREE.Color(2.6, 2.2, 0.4), new THREE.Color(0.5, 2.4, 0.7)];
 const vv = (pts: number[][]) => pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
 const BOSS_DEFS: Record<BossKind, BossDef> = {
   fortress: {
@@ -210,14 +238,21 @@ for (const [num, bp] of Object.entries(BOSS_PROTOS)) {
   const name = (LAB.find((e) => e.boss && e.num === +num)?.name ?? "BOSS " + num).toUpperCase();
   BOSS_DEFS[`cb${+num}`] = { name, color: bp.color, w: bp.w, h: bp.h, tip: bp.tip, move: bp.move, minion: bp.minion,
     outline: () => shapeLines(bp.outline, 100),
-    sections: bp.sections.map((s) => ({ name: s.name, at: s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r), attacks: s.attacks as AttackKind[] })), twist: bp.twist };
+    sections: bp.sections.map((s) => ({ name: s.name, at: s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r),
+      attacks: (bp.sig ? [s.attacks[0], bp.sig, ...s.attacks.slice(1)] : s.attacks) as AttackKind[] })), twist: bp.twist };
   (BOSS_RESIST as Record<string, Resist>)[`cb${+num}`] = {};
 }
 
 /** What the gallery can show: the player's ship, an enemy kind or a mini-boss. */
 export type DemoKind = "ship" | "weapons" | "hangar" | EnemyKind | BossKind | `p${number}`;
 /** The gallery shows everything left of centre, clear of its info panel. */
-const DEMO_X = -260;
+let DEMO_X = -260;
+/** The gallery's info panel hidden (concept lab): everything centred and the whole screen to fly in. */
+let demoWide = false;
+export function setDemoWide(w: boolean) { demoWide = w; DEMO_X = w ? 0 : -260; }
+/** A Normal level's last boss: about 2.6x base health (difficulty and minutes in), before scaling to your
+ *  firepower. The concept lab's bosses get 30% of that, scaled to the lab ship's guns the same way. */
+const FINAL_BOSS_HP = 2.6, LAB_BOSS_HP = 0.3;
 /** A step of the ship and weapon demos: what it shows, for how long, and how. */
 interface DemoStep { msg: string; t: number; lvl: number; gun?: PrimaryKind; sec?: SecondaryKind; missiles?: boolean; rate?: number; slow?: boolean; shield?: boolean; hits?: boolean; hold?: boolean; targets?: boolean }
 const SHIP_DEMO: DemoStep[] = [
@@ -353,7 +388,10 @@ interface Shot { x: number; y: number; vx: number; vy: number; r: number; color:
   /** Falls (acid); what it is when its fuse runs out (ink bursts purple, an egg hatches a wasp). */
   grav?: number; look?: "ink" | "egg";
   /** Prototype shots: slows the ship, blocks the secondary, bounces off the sides (times). */
-  slow?: boolean; emp?: boolean; bounce?: number }
+  slow?: boolean; emp?: boolean; bounce?: number;
+  /** Boss signatures: turns as it flies (rad/s); stops dead after this long; splits into a fan at the fuse;
+   *  a card (its suit, 0-3) that flips at the fuse; reverses your controls; can be shot down; frozen in time. */
+  spin?: number; stop?: number; split?: number; card?: number; rev?: boolean; shoot?: boolean; held?: [number, number] }
 interface Enemy {
   kind: EnemyKind; obj: THREE.Group; mats: LineMaterial[]; color: THREE.Color; rng: Rng;
   x: number; y: number; sx: number; sy: number; age: number; hp: number; maxHp: number; r: number; score: number;
@@ -376,7 +414,9 @@ interface Enemy {
 /** A wave: destroy every member (fragments too) for a bonus; one getting away spoils it. */
 interface WaveGroup { alive: number; value: number; spoiled: boolean }
 /** A mini-boss part: destroyed in stages (turrets or engines, then generators or turrets, then the core). */
-interface BossAttack { kind: AttackKind; phase: "warn" | "fire"; t: number; step: number; n: number; aim: number; lanes: number[] }
+interface BossAttack { kind: AttackKind; phase: "warn" | "fire"; t: number; step: number; n: number; aim: number; lanes: number[];
+  /** Marked spots that strike a moment later (x, y, time left); a remembered position. */
+  marks?: [number, number, number][]; at?: [number, number] }
 interface Beam { obj: THREE.Group; glow: THREE.Mesh; core: THREE.Mesh; x: number; y: number; ang: number; len: number; half: number; warn: boolean; life: number; follow: boolean; ox: number; oy: number }
 interface BossPart { kind: "turret" | "engine" | "generator" | "core"; label: string; ox: number; oy: number; r: number; hp: number; maxHp: number; stage: number; obj: THREE.Group; mat: LineMaterial; shieldMat: LineMaterial; shield: THREE.Object3D; alive: boolean; fireT: number;
   /** Punching feet (turtle): where the foot rests, its arm, and the punch under way (time, direction, reach). */
@@ -542,6 +582,7 @@ export class Game {
   private nextWave = 40; private waveIndex = 0; private lastCog = -1e9;
   /** Concept lab: the prototype being spawned, group ids, effects on the ship (slowed, aim jammed), the
    *  speed-up from a drummer, revivals waiting, the last kind destroyed, whether the ship is firing. */
+  private revT = 0;
   private protoSpec: Proto | null = null; private protoGid = 0; slowT = 0; private jamT = 0; private buffT = 0;
   private revives: { base: Proto; x: number; y: number; at: number; gid: number; i: number; n: number }[] = [];
   /** Upgrade orbs (dropped by a Gift Prism, a full chorus, a jackpot): fly into one to take it. */
@@ -795,7 +836,8 @@ export class Game {
       if (this.dead <= 0) { this.ship.visible = true; this.sx = 0; this.sy = -330; this.hull = this.maxHull; this.invuln = 2.5; }
       return;
     }
-    const mv = input.move();
+    const mv0 = input.move(), mv = this.revT > 0 ? { x: -mv0.x, y: -mv0.y } : mv0;
+    this.revT -= dt;
     let speed = 760 * this.speedMul * (this.slowT > 0 ? 0.5 : 1);
     this.slowT -= dt; this.jamT -= dt; this.buffT -= dt;
     if (input.down("ShiftLeft", "ShiftRight")) speed *= 0.45;
@@ -1660,7 +1702,8 @@ export class Game {
     const frameMat = lineMaterial(def.color, 3, 1.4);
     const parts: BossPart[] = [];
     const d = this.difficulty;
-    const hpScale = (this.demo ? 0.25 : this.level.gentle ? 0.8 : 0.72) * (this.demo ? 1 : [0.7, 1, 1.2][this.skill] ?? 1) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * this.toughFor(true) ** 0.9;
+    const labBoss = !!this.demo && kind.startsWith("cb"), labTough = clamp((this.firepower(true) / ((PULSE_DMG / 0.09) * 0.6)) ** 0.65, 1, 40);
+    const hpScale = labBoss ? LAB_BOSS_HP * FINAL_BOSS_HP * labTough ** 0.9 : (this.demo ? 0.25 : this.level.gentle ? 0.8 : 0.72) * (this.demo ? 1 : [0.7, 1, 1.2][this.skill] ?? 1) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * this.toughFor(true) ** 0.9;
     def.sections.forEach((sec, stage) => {
       for (const [ox, oy] of sec.at) {
         const mat = lineMaterial(sec.color, 3.5, 2.4);
@@ -2704,6 +2747,13 @@ export class Game {
       }
       case "charge": sfx("warning", 0, 0.5, 1.4); break;
       case "gust": b.wind = this.sx > b.x ? 1 : -1; break;  // blows you further from under it
+      case "tilt": at.aim = this.sx > 0 ? -1 : 1; break;  // tilts away from the side you're on
+      case "rewind": {
+        // It marks where you are now: when the warning ends, you're sent back there.
+        at.at = [this.sx, this.sy];
+        for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; this.spark(this.sx + Math.cos(a) * 46, this.sy + Math.sin(a) * 46, 0, 0, ATTACKS.rewind.warn, new THREE.Color(0.6, 2.4, 1.6)); }
+        break;
+      }
       case "swipe": {
         // A red band over the bottom of the screen: the sweep will come through there - fly up out of it.
         const top = SWIPE_TOP, h = top + HALF_H + 60;
@@ -2726,6 +2776,11 @@ export class Game {
   private fireStart(b: Boss, at: BossAttack) {
     for (const beam of this.beams) beam.warn = false;  // guide lines become lasers
     if (at.kind === "grid" || at.kind === "sweep" || at.kind === "cannon") sfx("laser", 0, 1, at.kind === "cannon" ? 0.4 : 0.6);
+    if (at.kind === "rewind" && at.at && this.dead <= 0) {
+      this.burst(this.sx, this.sy, new THREE.Color(0.6, 2.4, 1.6), 14, 260);
+      [this.sx, this.sy] = at.at; this.vx = 0; this.vy = 0; this.invuln = Math.max(this.invuln, 0.5);
+      this.burst(this.sx, this.sy, new THREE.Color(0.6, 2.4, 1.6), 20, 320); sfx("whoosh", this.sx / HALF_W, 0.8, 0.6);
+    }
     if (at.kind === "charge") b.charge = { t: 0, x0: b.x, tx: clamp(this.sx, -HALF_W + 250, HALF_W - 250), ty: clamp(this.sy + 120, -HALF_H + 150, HALF_H - 250) };
   }
 
@@ -2838,10 +2893,191 @@ export class Game {
         }
         break;
       // grid / sweep: the beams do the work (updateBeams); charge: the movement does.
+      default: this.signature(b, at, dt, em, every, aimAt);
     }
   }
 
+  /** The concept bosses' signature attacks (one each). */
+  private signature(b: Boss, at: BossAttack, dt: number, em: { x: number; y: number; r: number }[], every: (s: number) => boolean, aimAt: (e: { x: number; y: number }) => [number, number]) {
+    const e0 = em[0] ?? { x: b.x, y: b.y, r: 40 }, sp = (v: number) => this.shotSpeed(v), C = (r: number, g: number, bl: number) => new THREE.Color(r, g, bl);
+    const shot = (x: number, y: number, vx: number, vy: number, r: number, color: THREE.Color, more: Partial<Shot> = {}) => this.eshots.push({ x, y, vx, vy, r, color, dmg: 10, life: 5, ...more });
+    const elapsed = ATTACKS[at.kind].time - at.t;
+    // Marked spots strike a moment after the warning sparks.
+    if (at.marks) for (const m of at.marks) {
+      m[2] -= dt;
+      if (m[2] > 0 || m[2] < -9) continue;
+      m[2] = -99;
+      if (at.kind === "lightning") { for (let i = 0; i < 9; i++) shot(m[0] + b.rng.range(-8, 8), HALF_H - i * (2 * HALF_H / 8), 0, -sp(300), 9, C(2.4, 2.4, 0.8), { life: 0.5 }); sfx("lightning", m[0] / HALF_W, 0.5); }
+      else if (at.kind === "eruption") for (let i = 0; i < 5; i++) shot(m[0] + (i - 2) * 16, -HALF_H - 10, (i - 2) * 40, sp(b.rng.range(820, 980)), 12, C(2.6, 0.9, 0.2), { grav: 1100, life: 3 });
+      else if (at.kind === "firefall") shot(m[0], HALF_H + 10, 0, -sp(90), 14, C(2.6, 1.2, 0.2), { grav: 1300, life: 3 });
+    }
+    const mark = (x: number, y: number, t: number, color: THREE.Color, vertical: boolean) => {
+      (at.marks ??= []).push([x, y, t]);
+      for (let i = 0; i < 10; i++) this.spark(vertical ? x + b.rng.range(-6, 6) : x + b.rng.range(-30, 30), vertical ? -HALF_H + (i / 9) * 2 * HALF_H : y + b.rng.range(0, 20), 0, vertical ? 0 : 60, t, color);
+    };
+    switch (at.kind) {
+      case "coil":
+        // A ring closes in on where you are, with one gap to break out through.
+        if (every(1.3)) {
+          const cx = this.sx, cy = this.sy, gap = b.rng.range(0, Math.PI * 2);
+          for (let i = 3; i < 26; i++) { const a = gap + (i / 26) * Math.PI * 2; shot(cx + Math.cos(a) * 330, cy + Math.sin(a) * 330, -Math.cos(a) * 125, -Math.sin(a) * 125, 10, C(0.4, 2, 2.4), { life: 2.6 }); }
+          sfx("warning", cx / HALF_W, 0.3, 1.8);
+        }
+        break;
+      case "crossfire":
+        // Shots from the left and right edges of the screen, in turn, at your height.
+        if (every(0.28)) {
+          const s = at.n++ % 2 ? 1 : -1, x = s * (HALF_W - 20), y = clamp(this.sy + b.rng.range(-150, 150), -HALF_H + 60, HALF_H - 60), [ax, ay] = aimAt({ x, y });
+          shot(x, y, ax * sp(430), ay * sp(430), 9, C(2.4, 0.5, 1.8));
+        }
+        break;
+      case "timestop": {
+        // Every shot on screen freezes; it sets a clock-face of new shots round itself; then time runs again.
+        if (at.n === 0) {
+          at.n = 1;
+          for (const s of this.eshots) if (!s.held) { s.held = [s.vx, s.vy]; s.vx = 0; s.vy = 0; }
+          this.flash = Math.max(this.flash, 0.3); sfx("shield", 0, 0.8, 0.5);
+        }
+        if (at.n === 1 && every(0.2)) {
+          const k = (at.aim = (at.aim + 1) % 12), a = (k / 12) * Math.PI * 2 - Math.PI / 2, v = sp(300);
+          this.eshots.push({ x: e0.x + Math.cos(a) * 90, y: e0.y + Math.sin(a) * 90, vx: 0, vy: 0, r: 10, color: C(1.6, 2, 2.6), dmg: 10, life: 6, held: [Math.cos(a) * v, Math.sin(a) * v] });
+          sfx("menuMove", e0.x / HALF_W, 0.5, 2);
+        }
+        if (at.n === 1 && elapsed > 2.3) { at.n = 2; for (const s of this.eshots) if (s.held) { [s.vx, s.vy] = s.held; s.held = undefined; } sfx("whoosh", 0, 0.8, 1.2); }
+        break;
+      }
+      case "breath":
+        // Each head its own breath: fire (a cone), ice (slowing), lightning (a fast line).
+        if (every(0.16)) em.forEach((e, k) => {
+          const el = (k + Math.floor(at.n / 6)) % 3, [ax, ay] = aimAt(e), a = Math.atan2(ay, ax);
+          if (el === 0) { const q = a + b.rng.range(-0.3, 0.3); shot(e.x, e.y, Math.cos(q) * sp(380), Math.sin(q) * sp(380), 10, C(2.6, 0.9, 0.2), { life: 2.2 }); }
+          else if (el === 1) { const q = a + b.rng.range(-0.22, 0.22); shot(e.x, e.y, Math.cos(q) * sp(280), Math.sin(q) * sp(280), 11, C(0.6, 1.8, 2.6), { life: 3, slow: true }); }
+          else if (at.n % 4 === 0) for (let i = 0; i < 4; i++) shot(e.x + ax * i * 30, e.y + ay * i * 30, ax * sp(780), ay * sp(780), 7, C(2.4, 2.4, 0.7));
+        });
+        at.n++;
+        break;
+      case "mirror": {
+        // Your own guns, as many as you have, fired back at you as fast thin shots.
+        if (every(0.2)) for (const e of em) { const [ax, ay] = aimAt(e); this.fireShots({ x: e.x, y: e.y, r: e.r * 0.6 } as Enemy, ax, ay, Math.max(1, this.weapon), 7, 620, C(0.8, 1.8, 2.6), 7); }
+        break;
+      }
+      case "orbit":
+        // Rings of shots that curve (space bends round it) - alternately left and right.
+        if (every(0.6)) { const s = at.n++ % 2 ? 1 : -1; for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + at.n * 0.3; shot(e0.x, e0.y, Math.cos(a) * sp(230), Math.sin(a) * sp(230), 10, C(1.4, 1, 2.6), { spin: s * 1.1, life: 6 }); } }
+        break;
+      case "web":
+        // Web blobs: they fly at you, stop and stay a while; touching one slows you. Shoot them away.
+        if (every(0.45)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); shot(e.x, e.y, ax * sp(330), ay * sp(330), 26, C(1.6, 1.6, 1.8), { dmg: 4, slow: true, life: 8, stop: b.rng.range(0.7, 1.3), shoot: true }); }
+        break;
+      case "firefall":
+        // Fire falls from the top near you; sparks show where a moment before.
+        if (every(0.4)) mark(clamp(this.sx + b.rng.range(-240, 240), -HALF_W + 40, HALF_W - 40), HALF_H - 20, 0.5, C(2.6, 1, 0.2), false);
+        break;
+      case "glitch":
+        // Columns of corrupt data on a grid near you; a hit reverses your controls for a while.
+        if (every(0.42)) { const x = clamp(Math.round((this.sx + b.rng.range(-240, 240)) / 120) * 120, -HALF_W + 60, HALF_W - 60); for (let i = 0; i < 3; i++) shot(x, HALF_H + 10 + i * 46, 0, -sp(380), 13, C(0.4, 2.6, 0.8), { rev: true }); }
+        break;
+      case "lightning":
+        // A flicker where you are, then the bolt.
+        if (every(0.5)) mark(clamp(this.sx + b.rng.range(-50, 50), -HALF_W + 40, HALF_W - 40), 0, 0.6, C(2.4, 2.4, 1), true);
+        break;
+      case "sandwave":
+        // A wave of sand rolls up from the bottom across the whole width; one gap.
+        if (every(1.1)) { const n = Math.floor((2 * HALF_W) / 70), gap = b.rng.int(1, n - 4); for (let i = 0; i <= n; i++) if (i < gap || i > gap + 2) shot(-HALF_W + i * 70, -HALF_H - 10, 0, sp(230), 13, C(2.4, 1.8, 0.7), { life: 6 }); sfx("whoosh", 0, 0.5, 0.7); }
+        break;
+      case "coral":
+        // A coral wall grows across the screen (a gap at one end); it stays a while. Shoot a way through.
+        if (every(1.0) && at.n++ < 2) {
+          const y = clamp(this.sy + b.rng.range(120, 260), -HALF_H + 120, HALF_H - 200), n = Math.floor((2 * HALF_W) / 48), gap = b.rng.int(1, n - 4);
+          for (let i = 0; i <= n; i++) if (i < gap || i > gap + 3) shot(-HALF_W + i * 48, y, 0, 0, 16, C(2.4, 0.9, 1.4), { life: 7, shoot: true });
+          sfx("shield", 0, 0.5, 0.6);
+        }
+        break;
+      case "puppets": {
+        // Every minion fires at you at the same moment, and a psychic ring goes out.
+        if (every(0.65)) {
+          const mins = this.enemies.filter((q) => q.dying <= 0 && q.group === -1);
+          if (mins.length < 2) this.minions(b, BOSS_DEFS[b.kind].minion ?? "drone", 2, 0, -60);
+          for (const q of mins) { const [ax, ay] = aimAt(q); shot(q.x, q.y, ax * sp(420), ay * sp(420), 9, C(2.2, 0.6, 2.4)); this.burst(q.x, q.y, C(2.2, 0.6, 2.4), 4, 120); }
+          const [ax, ay] = aimAt(e0), gap = Math.atan2(ay, ax);
+          if (at.n++ % 2) for (let i = 2; i < 20; i++) { const a = gap + (i / 20) * Math.PI * 2; shot(e0.x, e0.y, Math.cos(a) * sp(200), Math.sin(a) * sp(200), 9, C(1.6, 0.6, 2.4)); }
+        }
+        break;
+      }
+      case "torpedo":
+        // Big slow torpedoes that steer at you and burst after a while - shoot them first.
+        if (every(0.85)) for (const e of em) shot(e.x, e.y - e.r * 0.5, b.rng.range(-80, 80), -sp(110), 16, C(0.4, 2.4, 2), { homing: 0.7, fuse: 3.4, life: 6, dmg: 14 });
+        break;
+      case "rainbow":
+        // A white shot that splits into a rainbow fan aimed at you.
+        if (every(0.75)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); shot(e.x, e.y, ax * sp(340), ay * sp(340), 13, C(2.6, 2.6, 2.6), { fuse: 0.75, split: 7 }); }
+        break;
+      case "eruption":
+        // Fountains of lava from the bottom of the screen; sparks on the floor first.
+        if (every(0.5)) mark(clamp(this.sx + b.rng.range(-280, 280), -HALF_W + 60, HALF_W - 60), -HALF_H + 10, 0.55, C(2.6, 0.8, 0.2), false);
+        break;
+      case "deal":
+        // Four cards, dealt across the top half; each flips into its suit's attack unless you shoot it.
+        if (every(0.45) && at.n < 4) {
+          const k = at.n++, tx = (k - 1.5) * (HALF_W * 0.5), ty = b.rng.range(60, 220), dx = tx - e0.x, dy = ty - e0.y, T = 0.8;
+          shot(e0.x, e0.y, dx / T, dy / T, 18, C(2.4, 2.4, 2.4), { stop: T, fuse: 2.2, card: b.rng.int(0, 3), shoot: true, life: 4 });
+          sfx("menuMove", e0.x / HALF_W, 0.6, 1.4);
+        }
+        break;
+      case "tilt": {
+        // The table tilts: your ship and every shot slide one way; big balls bounce about.
+        if (this.dead <= 0) this.sx = clamp(this.sx + at.aim * this.shotSpeed(220) * dt, -HALF_W + 50, HALF_W - 50);
+        for (const s of this.eshots) s.vx += at.aim * 260 * dt;
+        if (Math.random() < 0.5) this.spark(-at.aim * HALF_W * Math.random(), (Math.random() * 2 - 1) * HALF_H, at.aim * 900, -120, 0.35, C(1.6, 2.2, 1.6));
+        if (every(0.8)) { const [ax, ay] = aimAt(e0); shot(e0.x, e0.y, ax * sp(300), ay * sp(300), 22, C(2.2, 2.2, 2.4), { bounce: 3, life: 7, dmg: 14 }); }
+        break;
+      }
+      case "rewind":
+        // (You were sent back as it began.) Static bursts all round.
+        if (every(0.22)) for (let i = 0; i < 3; i++) { const a = b.rng.range(0, Math.PI * 2); shot(e0.x, e0.y, Math.cos(a) * sp(300), Math.sin(a) * sp(300), 8, C(1.8, 1.8, 2.2)); }
+        break;
+      case "beat": {
+        // On the beat, faster each section: drum (a ring), strings (a line across), brass (a blast), choir (curling shots).
+        const beat = [0.6, 0.5, 0.42][Math.min(2, b.stage)] ?? 0.5;
+        if (every(beat)) {
+          const k = at.n++ % 4, [ax, ay] = aimAt(e0);
+          if (k === 0) { const g = Math.atan2(ay, ax); for (let i = 2; i < 16; i++) { const a = g + (i / 16) * Math.PI * 2; shot(e0.x, e0.y, Math.cos(a) * sp(240), Math.sin(a) * sp(240), 10, C(2.6, 0.6, 0.6)); } sfx("boomSmall", 0, 0.6, 0.7); }
+          else if (k === 1) { const s = at.n % 8 < 4 ? 1 : -1, y = clamp(this.sy + 60, -HALF_H + 80, HALF_H - 80); for (let i = 0; i < 6; i++) shot(-s * (HALF_W + 10 + i * 50), y + i * 14, s * sp(520), 0, 8, C(0.6, 2.2, 2.6)); sfx("enemyShot", 0, 0.5, 1.6); }
+          else if (k === 2) { this.fireShots({ x: e0.x, y: e0.y, r: e0.r } as Enemy, ax, ay, 5, 9, 460, C(2.6, 2, 0.4), 10); sfx("enemyShot", 0, 0.6, 0.8); }
+          else { for (const s of [-1, 1]) shot(e0.x, e0.y, ax * sp(260), ay * sp(260), 11, C(2.2, 0.8, 2.6), { spin: s * 1.4 }); sfx("enemyShot", 0, 0.5, 2.2); }
+        }
+        break;
+      }
+      case "bulwark":
+        // Walls of shots coming down from it, a gap in each.
+        if (every(1.0)) { const n = Math.floor((2 * HALF_W) / 58), gap = b.rng.int(1, n - 4); for (let i = 0; i <= n; i++) if (i < gap || i > gap + 2) shot(-HALF_W + i * 58, b.y - 150 * b.scale, 0, -sp(170), 11, C(0.5, 1.8, 2.6), { life: 8 }); }
+        break;
+      case "petals":
+        // Rings that curl round in loops, like petals.
+        if (every(0.6)) { const s = at.n++ % 2 ? 1 : -1; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + at.n * 0.4; shot(e0.x, e0.y, Math.cos(a) * sp(220), Math.sin(a) * sp(220), 10, C(2.6, 0.8, 2), { spin: s * 1.6, life: 5 }); } }
+        break;
+      case "coins":
+        // Gold coins tossed out - they blink, then burst.
+        if (every(0.35)) { const e = em[at.n++ % em.length]; shot(e.x, e.y, b.rng.range(-280, 280), b.rng.range(60, 220), 11, C(2.6, 2.1, 0.3), { grav: 420, fuse: b.rng.range(1.3, 1.9), life: 4 }); sfx("coin", e.x / HALF_W, 0.4, 0.8); }
+        break;
+    }
+  }
+
+  /** A card flips: spades - blades at you; hearts - heals the boss; diamonds - a shard burst; clubs - minions. */
+  private flipCard(m: Shot, out: Shot[]) {
+    const k = m.card ?? 0, col = SUIT_COLOR[k].clone();
+    this.burst(m.x, m.y, col, 14, 240); sfx("menuSelect", m.x / HALF_W, 0.5, 1.3);
+    if (k === 0) { const a0 = Math.atan2(this.sy - m.y, this.sx - m.x); for (let i = -2; i <= 2; i++) { const a = a0 + i * 0.16; out.push({ x: m.x, y: m.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 8, color: col.clone(), dmg: 10, life: 4 }); } }
+    else if (k === 1) {
+      const b = this.boss;
+      if (b) { for (const p of b.parts) if (p.alive && p.stage === b.stage) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.12); this.burst(b.x, b.y, col, 20, 300); this.say("HEARTS - IT HEALED", 1.4); }
+    }
+    else if (k === 2) for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; out.push({ x: m.x, y: m.y, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 9, color: col.clone(), dmg: 10, life: 4 }); }
+    else if (this.enemies.filter((q) => q.dying <= 0 && q.group === -1).length < 10) { const e = this.spawn(this.boss ? BOSS_DEFS[this.boss.kind].minion ?? "drone" : "drone", m.x, m.y, 1, 0, false, 6600 + this.waveIndex++ * 11); e.group = -1; }
+  }
+
   private endAttack(b: Boss) {
+    for (const s of this.eshots) if (s.held) { [s.vx, s.vy] = s.held; s.held = undefined; }
     b.attack = null;
     b.swipe = null;
     if (b.zone) { this.root.remove(b.zone); b.zone.geometry.dispose(); (b.zone.material as THREE.Material).dispose(); b.zone = null; }
@@ -3069,7 +3305,7 @@ export class Game {
       if (this.manualT > 0) {
         // The player flies (and fires, J / Z) the ship; it can't be destroyed here.
         this.updateShip(dt, input);
-        this.sx = Math.min(this.sx, HALF_W * 0.28);  // not under the info panel
+        if (!demoWide) this.sx = Math.min(this.sx, HALF_W * 0.28);  // not under the info panel
         this.updateBoss(dt);
         this.updateEnemies(dt);
         this.updateShots(dt);
@@ -3082,7 +3318,10 @@ export class Game {
         fire = true;
         if (this.boss) {
           const b = this.boss;
-          const p = b.parts.find((q) => q.alive && q.stage === b.stage);
+          // A part of the open section with nothing in front of it (below), if there is one.
+          const open = b.parts.filter((q) => q.alive && q.stage === b.stage);
+          const clear = (q: BossPart) => !b.parts.some((o) => o !== q && o.alive && o.oy < q.oy && Math.abs(o.ox - q.ox) < o.r + 10);
+          const p = open.find(clear) ?? open.sort((u, v) => u.oy - v.oy)[0];
           if (p) tx = b.x + p.ox;
         } else {
           const e = this.enemies.find((q) => q.dying <= 0 && q.y < HALF_H);
@@ -3134,7 +3373,7 @@ export class Game {
       }
     }
     this.updateShip(dt, input);
-    this.sx = Math.min(this.sx, HALF_W * 0.28);  // not under the info panel
+    if (!demoWide) this.sx = Math.min(this.sx, HALF_W * 0.28);  // not under the info panel
     this.updateBoss(dt);
     this.updateEnemies(dt);
     this.updateShots(dt);
@@ -3267,10 +3506,12 @@ export class Game {
       }
       if (m.fuse !== undefined) {
         m.fuse -= dt;
-        if (!m.look) m.color.setRGB(2.4, Math.floor(m.fuse * 6) % 2 ? 2 : 0.4, 0.3);
+        if (!m.look && m.card === undefined && !m.split) m.color.setRGB(2.4, Math.floor(m.fuse * 6) % 2 ? 2 : 0.4, 0.3);
         if (m.fuse <= 0) {
           m.life = 0;
           if (m.look === "egg" && this.enemies.filter((q) => q.dying <= 0 && q.group === -1).length >= 10) this.burst(m.x, m.y, m.color, 6, 140);  // too many out: it just pops
+          else if (m.split) { const a0 = Math.atan2(this.sy - m.y, this.sx - m.x); for (let i = 0; i < m.split; i++) { const a = a0 + (i - (m.split - 1) / 2) * 0.17; burstOut.push({ x: m.x, y: m.y, vx: Math.cos(a) * 340, vy: Math.sin(a) * 340, r: 8, color: new THREE.Color().setHSL(i / m.split, 1, 0.5).multiplyScalar(2.6), dmg: m.dmg, life: 4 }); } }
+          else if (m.card !== undefined) this.flipCard(m, burstOut);
           else if (m.look === "egg") { const w = this.spawn("wasp", m.x, m.y, Math.random() < 0.5 ? 1 : -1, Math.random() * 6, false, 7000 + this.waveIndex++ * 7); w.vy = -100; }
           else { const c = m.look === "ink" ? new THREE.Color(1.4, 0.5, 2.4) : new THREE.Color(2.2, 1.8, 0.4); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; burstOut.push({ x: m.x, y: m.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, r: 9, color: c.clone(), dmg: m.dmg, life: 4 }); } }
           this.burst(m.x, m.y, new THREE.Color(2.2, 1.8, 0.4), 12, 260);
@@ -3281,7 +3522,13 @@ export class Game {
     if (burstOut.length) this.eshots.push(...burstOut);
     // Super shots trail a bright wake.
     for (const s of this.shots) if (s.kind === "super" && Math.random() < 0.8) this.spark(s.x + (Math.random() - 0.5) * s.r, s.y - s.r, (Math.random() - 0.5) * 60, -s.vy * 0.15, 0.25, new THREE.Color(1.2, 1.8, 2.6));
-    const move = (list: Shot[]) => { for (const s of list) { if (s.grav) s.vy -= s.grav * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; if (s.bounce && Math.abs(s.x) > HALF_W - 12) { s.vx = -s.vx; s.x = clamp(s.x, -HALF_W + 12, HALF_W - 12); s.bounce--; } } };
+    for (const s of this.eshots) {
+      if (s.held) { s.life += dt; continue; }
+      if (s.spin) { const c = Math.cos(s.spin * dt), q = Math.sin(s.spin * dt), vx = s.vx; s.vx = vx * c - s.vy * q; s.vy = vx * q + s.vy * c; }
+      if (s.stop !== undefined) { s.stop -= dt; if (s.stop <= 0) { s.vx = 0; s.vy = 0; s.grav = 0; s.stop = undefined; } }
+      if (s.card !== undefined && s.fuse !== undefined && s.fuse < 0.7) s.color.copy(SUIT_COLOR[s.card]);
+    }
+    const move = (list: Shot[]) => { for (const s of list) { if (s.held) continue; if (s.grav) s.vy -= s.grav * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; if (s.bounce && Math.abs(s.x) > HALF_W - 12) { s.vx = -s.vx; s.x = clamp(s.x, -HALF_W + 12, HALF_W - 12); s.bounce--; } } };
     move(this.shots); move(this.eshots);
     // Swept: does the shot's path this frame pass within reach of the target (fast shots can't skip past)?
     const near = (s: Shot, x: number, y: number, reach: number) => {
@@ -3320,7 +3567,7 @@ export class Game {
     }
     // Your shots can bring down enemy missiles.
     for (const m of this.eshots) {
-      if (!m.homing || m.life <= 0) continue;
+      if (!(m.homing || m.shoot) || m.life <= 0) continue;
       for (const s of this.shots) {
         if (s.life <= 0 || s.kind === "lava" || !near(s, m.x, m.y, m.r + s.r + 4)) continue;
         m.life = 0; this.score += 20;
@@ -3333,7 +3580,7 @@ export class Game {
     // Lava that reaches the end of its flight bursts where it is.
     for (const s of this.shots) if (s.kind === "lava" && s.life <= 0) this.lavaBurst(s);
     this.updateWeaponFx(dt);
-    if (this.dead <= 0) for (const s of this.eshots) if (s.dmg > 0 && near(s, this.sx, this.sy, s.r + this.hitR)) { this.hurt(s.dmg); if (s.slow) this.slowT = 2; if (s.emp) this.secCool = Math.max(this.secCool, 5); s.life = 0; }
+    if (this.dead <= 0) for (const s of this.eshots) if (s.dmg > 0 && near(s, this.sx, this.sy, s.r + this.hitR)) { this.hurt(s.dmg); if (s.slow) this.slowT = 2; if (s.rev) { if (this.revT <= 0) this.say("CONTROLS REVERSED!", 1.6); this.revT = 2.5; } if (s.emp) this.secCool = Math.max(this.secCool, 5); s.life = 0; }
     const alive = (s: Shot) => s.life > 0 && Math.abs(s.x) < HALF_W + 50 && Math.abs(s.y) < HALF_H + 100;
     this.shots = this.shots.filter(alive);
     this.eshots = this.eshots.filter(alive);

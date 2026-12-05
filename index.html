@@ -109,6 +109,7 @@
       /* Touch controls (phones / tablets) */
       html, body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
       #menu, #hangar, #gallery { touch-action: pan-y; overflow-x: hidden; }
+      #gtoggle { position: absolute; top: 50%; transform: translateY(-50%); padding: 14px 6px; background: rgba(4,6,16,0.84); border: 1px solid #3aa; border-right: none; border-radius: 6px 0 0 6px; color: #8dd; font-size: 13px; cursor: pointer; writing-mode: vertical-rl; white-space: nowrap; letter-spacing: 2px; z-index: 5; }
       #touch { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
       #steer { position: absolute; left: 0; top: 0; bottom: 0; width: 48%; pointer-events: auto; }
       .tbase { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(80,230,255,0.35); background: rgba(80,230,255,0.06); }
@@ -210,6 +211,7 @@
         <div id="gnote"></div>
         <div class="ghelp"><span class="tapk" data-key="GalPrev">&lsaquo; PREV</span> <span class="tapk" data-key="GalNext">NEXT &rsaquo;</span> <span class="tapk" data-key="KeyH">HIT CIRCLES</span> <span class="tapk" data-key="Escape">BACK</span> <span class="tapk" data-fs>FULL SCREEN</span><br>Fly the ship (arrows / WASD, J fires) to see how enemies react; it can't be destroyed here. Q / E switch. In the Concept Lab, V plays the enemy in waves.</div>
       </div>
+      <div id="gtoggle" class="tapk" data-key="LabDrawer" style="display:none"></div>
       <div id="hangar" style="display:none"></div>
       <div id="menu">
         <h1>NEON</h1>
