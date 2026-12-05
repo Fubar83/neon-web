@@ -1,4 +1,4 @@
-# NEON — 20 new mini-boss concepts
+# NEON — 23 new mini-boss concepts
 
 Concepts only: nothing here is in the game yet. Each boss is built the NEON way (glowing lines drawn in code),
 uses the existing boss systems (three sections opened in order, warnings before attacks, target markers,
@@ -230,6 +230,39 @@ it different), **Beat it** (the tactic), **Takes** (resists / weak), **Fits** (t
 - Beat it: listen; move on the off-beat.
 - Takes: weak to shockwave; the baton resists lightning.
 - Fits: Reactor, Synthwave — a finale boss.
+
+**21. Bastion Core**
+- Looks: a heavy armoured hull with a glowing core, behind two layers of wall plates.
+- Moves: holds the top of the screen, gliding slowly.
+- Sections: outer walls (four plates) → inner walls (two plates) → the core.
+- Attacks: wall volleys and a grid; the core sweeps a beam through the gap and fires rings.
+- Minions: drones from the hull.
+- Twist: broken wall plates grow back after 7 s while their layer still stands — finish a layer quickly.
+- Beat it: focus one layer at a time, plate after plate without stopping.
+- Takes: normal.
+- Fits: Circuit, Reactor.
+
+**22. Bloom Eye**
+- Looks: a giant neon flower — five petals, three stamens, an eye at the centre.
+- Moves: drifts slowly.
+- Sections: petals → stamens → the eye.
+- Attacks: it attacks only while open: rings, fans, spirals and a sweeping beam.
+- Minions: jellies.
+- Twist: it closes up (shielded all over) and opens again on a rhythm — about 3 s open in every 6.5.
+- Beat it: dodge while it is closed, then pour everything in while it is open (a charged super shot is ideal).
+- Takes: normal.
+- Fits: Synthwave, Ocean.
+
+**23. Jackpot Runner**
+- Looks: a gold courier barge with two cargo pods and a vault.
+- Moves: zigzags fast across the top.
+- Sections: cargo pods → engines → the vault.
+- Attacks: drops mines behind it, light volleys, missiles from the engines.
+- Minions: fighters.
+- Twist: it doesn't fight to the end — after 45 s it escapes with the loot. Beat it in time for a jackpot of coins and an upgrade orb.
+- Beat it: all-out damage from the start; don't waste time on its minions.
+- Takes: normal.
+- Fits: any.
 
 ---
 

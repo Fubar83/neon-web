@@ -99,6 +99,7 @@
       #gabil { padding-left: 18px; margin: 14px 0; line-height: 1.5; }
       #gabil li { margin-bottom: 5px; }
       #gnote { color: #8a9; font-size: 12px; font-style: italic; }
+      #gwave { display: block; margin: 8px 0; padding: 5px 8px; color: #ffd860; border-color: #ffd860; font-size: 12px; line-height: 1.4; }
       .gfam { display: inline-block; padding: 2px 7px; margin: 0 3px 4px 0; border: 1px solid #355; border-radius: 3px; color: #8ab; font-size: 11px; cursor: pointer; }
       .gfam.sel { border-color: #ffd860; color: #ffd860; }
       .ghelp { position: static; margin-top: 14px; color: #678; font-size: 11px; }
@@ -117,7 +118,12 @@
       #steer.on .thint { display: none; }
       .tbtn { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%; pointer-events: auto; color: #dff; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-align: center; border: 2px solid rgba(80,230,255,0.5); background: rgba(10,30,50,0.45); }
       .tbtn.on { background: rgba(80,230,255,0.35); }
-      #tsec { right: 26px; bottom: 26px; width: 104px; height: 104px; border-color: #ffd860; color: #ffe9a0;
+      /* Right thumb: FIRE (hold to charge the super shot) at the corner, SPECIAL up and to its left */
+      #tfire { right: 22px; bottom: 22px; width: 112px; height: 112px; flex-direction: column; border-color: #66e8ff; color: #c8f6ff;
+        background: conic-gradient(rgba(120,230,255,0.45) var(--charge, 0deg), rgba(10,30,50,0.45) 0); }
+      #tfire small { font-size: 9px; font-weight: 400; opacity: 0.7; letter-spacing: 0.05em; }
+      #tfire.full { box-shadow: 0 0 22px rgba(140,240,255,0.9); color: #fff; }
+      #tsec { right: 150px; bottom: 92px; width: 88px; height: 88px; border-color: #ffd860; color: #ffe9a0;
         background: conic-gradient(rgba(255,216,96,0.35) var(--ready, 0deg), rgba(40,30,10,0.5) 0); }
       #tsec.ready { box-shadow: 0 0 18px rgba(255,216,96,0.7); }
       #tsec.none { opacity: 0.35; }
@@ -125,7 +131,7 @@
       #tfs { right: 30px; top: calc(42% - 66px); width: 44px; height: 44px; border-radius: 10px; font-size: 20px; right: 40px; }
       #fsrow { margin-top: 10px; text-align: center; font-size: 12px; }
       #fshint { color: #8ab; font-size: 11px; margin-top: 6px; max-width: 420px; }
-      #tsec span, #tshop span { pointer-events: none; padding: 4px; }
+      #tsec span, #tshop span, #tfire span, #tfire small { pointer-events: none; padding: 4px; }
       #rotate { display: none; position: fixed; inset: 0; z-index: 20; background: #000; color: #9ef; align-items: center; justify-content: center; text-align: center; font-size: 20px; letter-spacing: 0.1em; padding: 30px; }
       @media (orientation: portrait) { body.touch #rotate { display: flex; } }
       /* Small (phone) screens: a compact menu and wider panels */
@@ -200,8 +206,9 @@
         <div id="gname"></div>
         <div id="gstats"></div>
         <ul id="gabil"></ul>
+        <div id="gwave" class="tapk" data-key="LabWaves" style="display:none"></div>
         <div id="gnote"></div>
-        <div class="ghelp"><span class="tapk" data-key="GalPrev">&lsaquo; PREV</span> <span class="tapk" data-key="GalNext">NEXT &rsaquo;</span> <span class="tapk" data-key="KeyH">HIT CIRCLES</span> <span class="tapk" data-key="Escape">BACK</span> <span class="tapk" data-fs>FULL SCREEN</span><br>Fly the ship (arrows / WASD, J fires) to see how enemies react; it can't be destroyed here. Q / E switch.</div>
+        <div class="ghelp"><span class="tapk" data-key="GalPrev">&lsaquo; PREV</span> <span class="tapk" data-key="GalNext">NEXT &rsaquo;</span> <span class="tapk" data-key="KeyH">HIT CIRCLES</span> <span class="tapk" data-key="Escape">BACK</span> <span class="tapk" data-fs>FULL SCREEN</span><br>Fly the ship (arrows / WASD, J fires) to see how enemies react; it can't be destroyed here. Q / E switch. In the Concept Lab, V plays the enemy in waves.</div>
       </div>
       <div id="hangar" style="display:none"></div>
       <div id="menu">

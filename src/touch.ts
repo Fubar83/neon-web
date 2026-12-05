@@ -1,8 +1,8 @@
 // Touch controls for phones and tablets, played with two thumbs: a steering area on the left (touch
-// anywhere there and drag: a stick appears under your thumb) and the SPECIAL button on the right (the
-// secondary weapon). The primary weapons fire by themselves at enemies. SHOP and full screen are small
-// buttons on the right edge. Buttons act as keys on the shared Input. Shown only on touch screens (or with
-// ?touch in the address).
+// anywhere there and drag: a stick appears under your thumb) and two buttons on the right - FIRE (the
+// primary weapons; they fire by themselves at enemies, holding FIRE charges a super shot that goes off
+// when you let go) and SPECIAL (the secondary weapon). SHOP and full screen are small buttons on the right
+// edge. Buttons act as keys on the shared Input. Shown only on touch screens (or with ?touch in the address).
 import type { Input } from "./util";
 
 export type TouchMode = "play" | "tunnel" | "hidden";
@@ -11,6 +11,7 @@ export class TouchControls {
   readonly enabled: boolean;
   private root: HTMLElement;
   private base: HTMLElement; private knob: HTMLElement;
+  private fire: HTMLElement; private fireLabel: HTMLElement;
   private sec: HTMLElement; private secLabel: HTMLElement;
   private shop: HTMLElement;
   private mode: TouchMode = "hidden";
@@ -22,17 +23,20 @@ export class TouchControls {
     this.root.id = "touch";
     this.root.innerHTML = `
       <div id="steer"><div class="tbase"><div class="tknob"></div></div><div class="thint">STEER</div></div>
+      <div id="tfire" class="tbtn big"><span>FIRE</span><small>HOLD: CHARGE</small></div>
       <div id="tsec" class="tbtn big"><span>SPECIAL</span></div>
       <div id="tshop" class="tbtn small"><span>SHOP</span></div>
       <div id="tfs" class="tbtn small" data-fs data-fs-icon="1">&#x26F6;</div>`;
     document.getElementById("stage")!.appendChild(this.root);
     const $ = (s: string) => this.root.querySelector(s) as HTMLElement;
     this.base = $(".tbase"); this.knob = $(".tknob");
+    this.fire = $("#tfire"); this.fireLabel = $("#tfire span");
     this.sec = $("#tsec"); this.secLabel = $("#tsec span");
     this.shop = $("#tshop");
     this.root.style.display = "none";
     if (!this.enabled) return;
     this.steering($("#steer"));
+    this.hold(this.fire, "KeyJ");
     this.hold(this.sec, "Space");
     this.shop.addEventListener("pointerdown", (e) => { e.preventDefault(); this.input.tap("KeyP"); });
   }
@@ -89,17 +93,23 @@ export class TouchControls {
     el.addEventListener("pointercancel", up);
   }
 
-  /** What to show: the play controls, steering only in tunnels, or nothing (menus, pause). */
-  update(mode: TouchMode, secondary: string | null, ready01: number) {
+  /** What to show: the play controls, steering only in tunnels, or nothing (menus, pause). `charge01` is how
+   *  full the super shot is while FIRE is held. */
+  update(mode: TouchMode, secondary: string | null, ready01: number, charge01 = 0) {
     if (!this.enabled) return;
     if (mode !== this.mode) {
       this.mode = mode;
       this.root.style.display = mode === "hidden" ? "none" : "block";
-      if (mode === "hidden") { this.input.stick = null; this.input.release("Space"); }
+      if (mode === "hidden") { this.input.stick = null; this.input.release("Space"); this.input.release("KeyJ"); }
+      this.fire.style.display = mode === "play" ? "flex" : "none";
       this.sec.style.display = mode === "play" ? "flex" : "none";
       this.shop.style.display = mode === "play" ? "flex" : "none";
     }
     if (mode === "play") {
+      const c = Math.max(0, Math.min(1, charge01));
+      this.fire.style.setProperty("--charge", `${Math.round(c * 360)}deg`);
+      this.fire.classList.toggle("full", c >= 1);
+      this.fireLabel.textContent = c >= 1 ? "SUPER!" : c > 0 ? "CHARGING" : "FIRE";
       this.secLabel.textContent = secondary ?? "NO SPECIAL";
       this.sec.classList.toggle("none", !secondary);
       this.sec.style.setProperty("--ready", `${Math.round(Math.max(0, Math.min(1, ready01)) * 360)}deg`);

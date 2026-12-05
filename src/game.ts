@@ -14,7 +14,7 @@ import type { Theme } from "./world";
 import type { MusicStyle } from "./music";
 import { TunnelRun } from "./tunnel";
 import { RESIST, BOSS_RESIST, DAMAGE_NAME, type Resist } from "./resist";
-import { BOSS_PROTOS, LAB, PROTOS, shapeLines, type Proto } from "./lab";
+import { BOSS_PROTOS, LAB, PROTOS, SPARKLING, shapeLines, type Proto } from "./lab";
 import { DEFAULT_LOADOUT, DUAL_FACTOR, HULLS, type AddonKind, type HullKind, type Loadout } from "./loadout";
 
 export const HALF_W = 800, HALF_H = 450;
@@ -92,7 +92,9 @@ interface BossDef { name: string; color: number; w: number; h: number; outline: 
   /** How to beat it, said when it arrives. */
   tip: string;
   /** Concept-lab bosses: how it moves (anchored, edges, drift, dart, blink, pass) and its minions. */
-  move?: string; minion?: EnemyKind }
+  move?: string; minion?: EnemyKind;
+  /** A rule of its own (concept bosses): walls that grow back, a bloom that opens and closes, an escape timer. */
+  twist?: "regrow" | "bloom" | "escape" }
 const vv = (pts: number[][]) => pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
 const BOSS_DEFS: Record<BossKind, BossDef> = {
   fortress: {
@@ -208,7 +210,7 @@ for (const [num, bp] of Object.entries(BOSS_PROTOS)) {
   const name = (LAB.find((e) => e.boss && e.num === +num)?.name ?? "BOSS " + num).toUpperCase();
   BOSS_DEFS[`cb${+num}`] = { name, color: bp.color, w: bp.w, h: bp.h, tip: bp.tip, move: bp.move, minion: bp.minion,
     outline: () => shapeLines(bp.outline, 100),
-    sections: bp.sections.map((s) => ({ name: s.name, at: s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r), attacks: s.attacks as AttackKind[] })) };
+    sections: bp.sections.map((s) => ({ name: s.name, at: s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r), attacks: s.attacks as AttackKind[] })), twist: bp.twist };
   (BOSS_RESIST as Record<string, Resist>)[`cb${+num}`] = {};
 }
 
@@ -341,7 +343,9 @@ function hitMat(c: number) {
   return m;
 }
 
-interface Shot { x: number; y: number; vx: number; vy: number; r: number; color: THREE.Color; dmg: number; life: number; kind?: "missile" | "lava"; target?: Target | null; done?: boolean;
+interface Shot { x: number; y: number; vx: number; vy: number; r: number; color: THREE.Color; dmg: number; life: number; kind?: "missile" | "lava" | "super"; target?: Target | null; done?: boolean;
+  /** A super shot's damage type (the primary it was charged from). */
+  wk?: WeaponKind;
   /** Enemies it can still go through, and those it already hit; a missile's blast radius. */
   pierce?: number; hitRefs?: Set<object>; blast?: number;
   /** Enemy shots: a homing missile's turn rate (it can be shot down); a mine's fuse (it bursts into a ring). */
@@ -382,7 +386,9 @@ interface BossPart { kind: "turret" | "engine" | "generator" | "core"; label: st
   /** The yellow target marker on open parts; fortress armour (its gap's angle); damage waiting to pop up. */
   reticle?: THREE.Object3D; armor?: THREE.Object3D; armorA?: number; acc?: number; popT?: number;
   /** Where it sits in the boss (before the boss tilts); ox / oy are the tilted offsets that hits use. */
-  lx?: number; ly?: number }
+  lx?: number; ly?: number;
+  /** When it was destroyed (Bastion walls grow back). */
+  deadAt?: number }
 interface Boss { kind: BossKind; name: string; x: number; y: number; sx: number; age: number; parts: BossPart[]; stage: number; frame: THREE.Group; frameMat: LineMaterial; rng: Rng; spiral: number; leaving: boolean;
   attack: BossAttack | null; attackIndex: number; nextAttack: number; charge: { t: number; x0: number; tx: number; ty: number } | null; beams: Beam[];
   /** Turtle: how far head and feet are pulled in (0..1), whether it is hidden in its shell (invincible), its head. */
@@ -443,12 +449,26 @@ const STEADY = new Set<EnemyKind>(["comet", "gunship", "worm", "jelly", "turtlet
 /** A concept-lab prototype in flight: its spec (and the unscaled one, for splits), place in its group, timers. */
 interface ProtoState { spec: Proto; base: Proto; i: number; n: number; gid: number; depth: number; hitT: number; absorbed: number; provoked: boolean;
   aimT: number; aimDir: [number, number]; aimKind: string; sprayT: number; acc: number; rate: number; step: number; spin: number; ghost: boolean;
-  lastFire: number; locked: [number, number] | null; next: number; under: boolean; enraged: boolean; trail: number[][] }
+  lastFire: number; locked: [number, number] | null; next: number; under: boolean; enraged: boolean; trail: number[][];
+  /** Time to the secondary weapon's next shot. */
+  fire2T: number;
+  /** Scratch for the newer flights (a dash's start and end, a hop's start and direction...). */
+  way?: number[];
+  /** Hatchery: its iris is open. Siphon: what it stole (and the stolen ship hanging under it). */
+  open?: boolean; stole?: "wingman" | "weapon"; captive?: THREE.Object3D }
 /** Prototype flights that are existing flight patterns. */
 const PROTO_MOVES: Record<string, Move> = { dive: "dive", zig: "zigzag", loop: "loop", spiral: "spiral", stagger: "stagger", sweep: "sweep" };
 const MAX_COINS = 300;
 /** Aim assist: shots and the laser lean toward an enemy at most this far off straight ahead. */
 const AIM_CONE = (10 * Math.PI) / 180;
+/** Charged super shot: hold primary fire to charge (the guns stop meanwhile), let go to fire one heavy bolt
+ *  straight ahead worth SUPER_BONUS x the primaries' damage over the time charged (up to CHARGE_FULL s). */
+/** Boss flights handled by Game.bossFlight; the snappy ones follow their target on a stiffer spring. */
+const BOSS_FLIGHTS = new Set(["circuit", "scissor", "pendulum", "lunge", "mirror", "orbit", "dive", "drop", "gust", "sink", "advance", "zigzag", "quake", "hop", "bounce", "beat"]);
+const SNAPPY_FLIGHTS = new Set(["scissor", "lunge", "dive", "drop", "gust", "zigzag", "hop", "bounce", "beat", "quake"]);
+/** The Jackpot Runner escapes this long into its fight. */
+const ESCAPE_AFTER = 45;
+const CHARGE_MIN = 0.3, CHARGE_FULL = 1.5, SUPER_BONUS = 1.5;
 /** Coins last this long (blinking for the last 3 s) unless they drift off the bottom first. */
 const COIN_LIFE = 16;
 interface Pool { obj: LineSegments2; x: number; y: number; r: number; life: number; dps: number }
@@ -524,6 +544,10 @@ export class Game {
    *  speed-up from a drummer, revivals waiting, the last kind destroyed, whether the ship is firing. */
   private protoSpec: Proto | null = null; private protoGid = 0; slowT = 0; private jamT = 0; private buffT = 0;
   private revives: { base: Proto; x: number; y: number; at: number; gid: number; i: number; n: number }[] = [];
+  /** Upgrade orbs (dropped by a Gift Prism, a full chorus, a jackpot): fly into one to take it. */
+  private gifts: { x: number; y: number; age: number; kind: Upgrade; obj: THREE.Object3D; mat: LineMaterial }[] = [];
+  /** Prototype groups that lost a member without you shooting it (no full-chorus bonus). */
+  private spoiledGids = new Set<number>();
   private lastKilled: EnemyKind = "drone"; private playerFiring = false;
   /** Waves sent so far: the enemy sequence follows this, so it is the same on every setting. */
   private waveNo = 0;
@@ -548,11 +572,31 @@ export class Game {
   showHits = false;
   // Gallery demo
   demo: DemoKind | null = null;
+  /** Concept lab wave test: waves of the pool's concepts ("pN" enemies or a "cbN" boss), bigger and a level
+   *  up every second wave. You fly; the ship still can't be destroyed, but the hits it takes are counted. */
+  labWaves: { pool: string[]; mix: boolean } | null = null;
+  labWave = 0; labKills = 0; labHits = 0; private labLvl = 1; private labT = 0; private labGap = 0; private labQueue: [number, string][] = [];
+  /** Start (a pool) or stop (null) the lab's wave test; it starts over from wave 1. */
+  setLabWaves(pool: string[] | null, mix = false) {
+    for (const e of [...this.enemies]) this.remove(e);
+    if (this.boss) this.removeBoss();
+    this.eshots = [];
+    this.labWaves = pool && pool.length ? { pool, mix } : null;
+    this.labWave = 0; this.labKills = 0; this.labHits = 0; this.labLvl = 1; this.labT = 0; this.labGap = 1; this.labQueue = [];
+    this.demoSpawnT = 0.5; this.demoSpawnedAt = this.demoT;
+  }
   private demoT = 0; private demoSpawnT = 0; private demoSpawnedAt = 0; private demoPhase = -1;
   /** Gallery: the flight pattern shown now (the enemy's patterns from the levels take turns), and how much
    *  longer the player's own steering has the ship (any move or fire key takes over for a few seconds). */
   private demoMove: Move = "default"; private demoVar = 0; private manualT = 0;
   private shieldRing: LineSegments2;
+  private chargeOrb: THREE.Mesh; private chargeRing: LineSegments2;
+  /** The last frame's length (guns fire on whole frames, so their real rate depends on it). */
+  private frameDt = 1 / 60;
+  /** Seconds the super shot has been charging (0 = not charging). */
+  charge = 0;
+  /** How full the super shot is (0..1), for the HUD and the touch button. */
+  get charge01() { return Math.min(1, this.charge / CHARGE_FULL); }
   private hitView = new THREE.Group();
 
   constructor(readonly level: LevelDef, skill: number, loadout: Loadout = DEFAULT_LOADOUT) {
@@ -574,6 +618,15 @@ export class Game {
     this.shieldRing = polylines([circle(54, 40)], true, lineMaterial(0x30c0ff, 2.5, 1.6));
     this.shieldRing.visible = false;
     this.ship.add(this.shieldRing);
+    // The super shot charging at the nose: a glowing ball that grows, ringed by a closing circle.
+    this.chargeOrb = new THREE.Mesh(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.9, 2.6), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.chargeOrb.position.set(0, 48, 1);
+    this.chargeOrb.visible = false;
+    this.ship.add(this.chargeOrb);
+    this.chargeRing = polylines([circle(1, 28)], true, lineMaterial(0xaaf0ff, 2.5, 2));
+    this.chargeRing.position.set(0, 48, 1);
+    this.chargeRing.visible = false;
+    this.ship.add(this.chargeRing);
     // Laser beam: a white core in a red glow, stretched from the nose to what it hits.
     const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     this.laserGlow = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 0.12, 0.35), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
@@ -657,6 +710,7 @@ export class Game {
   private say(m: string, t = 2.2) { this.message = m; this.messageT = t; }
 
   update(dt: number, input: Input) {
+    this.frameDt = clamp(dt, 1 / 240, 0.1);
     this.messageT -= dt;
     this.flash = Math.max(0, this.flash - dt * 1.5);
     if (this.demo) { this.updateDemo(dt, input); return; }
@@ -677,6 +731,7 @@ export class Game {
     this.updateEnemies(dt);
     this.updateShots(dt);
     this.updateCoins(dt);
+    this.updateGifts(dt);
     this.updateEffects(dt);
     this.drawHits();
     if (this.dist >= this.level.finish) {
@@ -725,6 +780,7 @@ export class Game {
     this.updateEnemies(dt);
     this.updateShots(dt);
     this.updateCoins(dt);
+    this.updateGifts(dt);
     this.updateEffects(dt);
   }
 
@@ -759,14 +815,65 @@ export class Game {
     for (const k in this.fireTs) this.fireTs[k] -= dt;
     this.secCool -= dt;
     this.quietHitT -= dt;
-    // Primaries (all of them, together) on the fire key.
-    // Primaries fire by themselves whenever an enemy is on screen (J / Z fires too, e.g. at nothing).
-    const firing = input.fire() || (!this.demo && this.targets().length > 0);
-    this.playerFiring = firing;
+    // Primaries (all of them, together) fire by themselves whenever an enemy is on screen. Holding the fire
+    // key (J / Z, a gamepad's right trigger, the FIRE touch button) charges a super shot instead - the guns
+    // pause meanwhile - and letting go fires it. (In the gallery the key just fires, as before.)
+    const auto = !this.demo && this.targets().length > 0;
+    const held = input.fire() && !this.demo && this.dead <= 0;
+    if (held) {
+      const was = this.charge;
+      this.charge = Math.min(CHARGE_FULL, this.charge + dt);
+      if (was < CHARGE_FULL && this.charge >= CHARGE_FULL) { sfx("chargeFull", this.sx / HALF_W, 0.5); this.burst(this.sx, this.sy + 48, new THREE.Color(1.4, 2, 2.6), 10, 180); }
+      else if (Math.random() < 0.5) { const a = Math.random() * Math.PI * 2, d = 40 + 30 * Math.random(); this.spark(this.sx + Math.cos(a) * d, this.sy + 48 + Math.sin(a) * d, -Math.cos(a) * d * 3, -Math.sin(a) * d * 3, 0.15, new THREE.Color(1.2, 1.8, 2.6)); }
+    } else if (this.charge > 0) {
+      if (this.charge >= CHARGE_MIN) this.fireSuper(this.charge);
+      this.charge = 0;
+    }
+    const k01 = this.charge01, pulse = 1 + 0.12 * Math.sin(this.runTime * 30);
+    this.chargeOrb.visible = this.chargeRing.visible = this.charge > 0 && this.ship.visible;
+    this.chargeOrb.scale.setScalar((5 + 13 * k01) * (k01 >= 1 ? pulse : 1));
+    this.chargeRing.scale.setScalar(70 - 44 * k01);
+    this.chargeRing.rotation.z = this.runTime * 4;
+    const firing = (this.demo ? input.fire() : auto) && !held;
+    this.playerFiring = firing || held;
     if (firing) for (const p of this.primaries) this.fireGun(dt, p);
     // Secondary: its own key, then a cooldown.
     if (input.fire2() && this.secondary && this.secCool <= 0) { this.fireGun(dt, this.secondary); this.secCool = this.cooldown(this.secondary); }
-    this.updateAddons(dt, firing);
+    this.updateAddons(dt, firing || (held && auto));  // the wingmen keep shooting while you charge
+  }
+
+  /** Damage per second of the primaries firing normally (all of them, at one target), as fireGun deals it. */
+  primaryDps(): number {
+    const lvl = this.weapon, rate = this.fireRate;
+    const dmg = this.damage * (this.primaries.length > 1 ? DUAL_FACTOR : 1);
+    // A gun waits for the frame after its reload is up, so its real gap is a whole number of frames.
+    const gap = (iv: number) => Math.max(1, Math.ceil(iv / this.frameDt - 1e-6)) * this.frameDt;
+    let dps = 0;
+    for (const p of this.primaries) {
+      if (p === "pulse") {
+        const guns = Math.min(8, lvl + this.mod("pulse", "guns"));
+        dps += (guns * dmg * PULSE_DMG * (1 + 0.2 * this.mod("pulse", "dmg"))) / gap(0.09 / (rate * 1.15 ** this.mod("pulse", "rate")));
+      } else if (p === "laser") {
+        dps += (8 + 3.2 * (lvl - 1)) * (1 + 0.2 * this.mod("laser", "dmg")) * rate * dmg;
+      } else if (p === "chain") {
+        const hits = 1 + (lvl <= 1 ? 1 : lvl <= 3 ? 2 : 3) + this.mod("chain", "jump"), keep = 0.75 + 0.08 * this.mod("chain", "falloff");
+        let sum = 0; for (let j = 0; j < hits; j++) sum += keep ** j;
+        dps += (3.4 * (1 + 0.2 * this.mod("chain", "dmg")) * dmg * sum) / gap(0.36 / (rate * 1.15 ** this.mod("chain", "rate")));
+      }
+    }
+    return dps;
+  }
+
+  /** Lets the charged super shot go: one heavy bolt straight ahead (barely any aim help), all in one hit. */
+  private fireSuper(t: number) {
+    const k = Math.min(1, t / CHARGE_FULL), nx = this.sx, ny = this.sy + 48;
+    const dmg = SUPER_BONUS * this.primaryDps() * Math.min(t, CHARGE_FULL);
+    const a = this.aimAngle(nx, ny) * 0.3;
+    const wk: WeaponKind = this.primaries[0] ?? "pulse";
+    this.shots.push({ x: nx, y: ny, vx: Math.sin(a) * 1500, vy: Math.cos(a) * 1500, r: 9 + 11 * k, color: new THREE.Color(1.4 + k, 1.9, 2.6), dmg, life: 1.4, kind: "super", wk });
+    this.burst(nx, ny, new THREE.Color(1.4, 2, 2.6), 8 + Math.round(10 * k), 260);
+    this.vy -= 160 * k;  // a little kick back
+    sfx("superShot", this.sx / HALF_W, 0.5 + 0.4 * k, 1.3 - 0.4 * k);
   }
 
   /** Aim assist: the angle (0 = straight up) toward the nearest enemy within ~10 degrees ahead, else 0. */
@@ -980,7 +1087,7 @@ export class Game {
     }
     const b = this.boss;
     if (b) for (const p of b.parts) {
-      if (!p.alive) continue;
+      if (!p.alive || b.y + p.oy > HALF_H + p.r * 0.3) continue;
       out.push({ ref: p, get x() { return b.x + p.ox; }, get y() { return b.y + p.oy; }, r: p.r, shielded: p.stage > b.stage || b.hidden, alive: () => p.alive && this.boss === b, hit: (d, q, w) => { if (this.boss === b && p.alive) this.hitPart(p, d, b.x + p.ox, b.y + p.oy, q, w); } });
     }
     return out;
@@ -1052,7 +1159,7 @@ export class Game {
   hurt(dmg: number) {
     if (this.dead > 0 || this.invuln > 0 || this.over) return;
     if (this.shieldHits > 0) { this.shieldHits--; this.invuln = 0.3; sfx("shield", this.sx / HALF_W); this.burst(this.sx, this.sy, new THREE.Color(0.4, 1.2, 2), 10, 260); return; }
-    if (this.demo) { this.invuln = 0.4; sfx("hurt", this.sx / HALF_W, 0.5); this.burst(this.sx, this.sy, new THREE.Color(0.5, 0.9, 1.4), 12, 300); return; }  // the gallery ship can't die
+    if (this.demo) { if (this.labWaves) this.labHits++; this.invuln = 0.4; sfx("hurt", this.sx / HALF_W, 0.5); this.burst(this.sx, this.sy, new THREE.Color(0.5, 0.9, 1.4), 12, 300); return; }  // the gallery ship can't die
     const scale = (this.skill === 0 ? 0.6 : this.skill === 2 ? 1.3 : 1) * (this.level.gentle?.damage ?? 1) * (this.level.harm ?? 1) * (1 - 0.35 * this.ease);
     this.hull -= dmg * scale;
     this.lastHurt = this.runTime;
@@ -1216,7 +1323,7 @@ export class Game {
     // rings round it show the level (none at level 1). Gentle levels stop at 2; the gallery shows level 1.
     const base = 1 + Math.floor(this.minutesIn / 2.5 + this.level.startDifficulty * 2);
     const up = new Rng(this.level.seed * 7919 + this.waveIndex * 131).chance(0.25) ? 1 : 0;
-    const lvl = this.demo ? 1 : clamp(base + up + (this.skill === 2 ? 1 : 0), 1, this.level.gentle ? 2 : 5);
+    const lvl = this.demo ? (this.labWaves ? this.labLvl : 1) : clamp(base + up + (this.skill === 2 ? 1 : 0), 1, this.level.gentle ? 2 : 5);
     for (let i = 0; i < lvl - 1; i++) g.add(polylines([circle(r + 12 + i * 11, 32)], true, M(0xffd860, 1.1, 0.75)));
     const fireScale = (this.level.gentle?.fire ?? 1) * Math.max(0.45, 1 - 0.35 * d) * (1 + 0.8 * this.ease) / (1 + 0.08 * (tough - 1));
     // Tougher the further you get: with the difficulty, plus 25% more health per minute flown, and more
@@ -1350,6 +1457,11 @@ export class Game {
     const onScreen = Math.abs(e.x) < HALF_W - 20 && e.y < HALF_H - 40 && e.y > -HALF_H + 60;
     if (!onScreen) return;
     const aim = (): [number, number] => { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+    const P = e.pr;
+    if (P?.spec.fire2 && !P.ghost) {
+      P.fire2T -= dt;
+      if (P.fire2T <= 0) { P.fire2T = (P.spec.every2 ?? 3) * e.rng.range(1, 1.2) * (e.fireMin / Math.max(0.01, P.spec.every ?? e.fireMin)); const [ax, ay] = aim(); this.protoFire(e, ax, ay, P.spec.fire2); }
+    }
     if (e.kind === "blinker") {
       // A jump is shown first: for half a second it flickers and sparks mark where it will appear. Until
       // the first boss is beaten it jumps less often, only a short way, and fires one shot, not three.
@@ -1425,6 +1537,10 @@ export class Game {
   private hitEnemy(e: Enemy, dmg: number, quiet = false, w: WeaponKind = "pulse") {
     if (e.dying > 0 || e.y > HALF_H + e.r * 0.3) return;  // only once (mostly) on screen
     if (e.pr && !this.protoHit(e, dmg, quiet, w)) return;
+    if (e.pr?.spec.specials?.includes("hatch")) {
+      if (e.pr.open) dmg *= 2;
+      else { dmg *= 0.15; if (!quiet) this.burst(e.x, e.y - e.r, new THREE.Color(0.6, 0.8, 2.2), 3, 140); }
+    }
     // A shield-giver nearby takes most of the damage off.
     if (this.enemies.some((o) => o !== e && o.dying <= 0 && o.pr?.spec.specials?.includes("aura") && Math.hypot(o.x - e.x, o.y - e.y) < 210)) dmg *= 0.3;
     const mult = (e.pr ? e.pr.spec.takes?.[w] : RESIST[e.kind][w]) ?? 1;
@@ -1502,6 +1618,7 @@ export class Game {
 
   private kill(e: Enemy, scored: boolean) {
     if (this.done || this.over) scored = false;  // the run is over: nothing counts now
+    if (scored && this.labWaves && !e.fragment) this.labKills++;
     if (scored) { this.score += e.score; this.dropCoins(e.x, e.y, Math.round((e.fragment ? 5 : COIN_VALUE[e.kind]) * (1 + 0.2 * (e.lvl - 1)))); }
     e.counted = true;
     const wg = this.groups.get(e.group);
@@ -1635,7 +1752,8 @@ export class Game {
     const b = this.boss;
     if (!b) return "";
     const open = b.parts.find((p) => p.alive && p.stage === b.stage);
-    return `${b.name}  -  ${open ? open.label : ""}  (${b.stage + 1}/3)` + (b.rage ? `   ENRAGED x${b.rage}` : "");
+    return `${b.name}  -  ${open ? open.label : ""}  (${b.stage + 1}/3)` + (b.rage ? `   ENRAGED x${b.rage}` : "")
+      + (BOSS_DEFS[b.kind].twist === "escape" && !b.leaving ? `   ESCAPES IN ${Math.max(0, Math.ceil(ESCAPE_AFTER - b.age))}s` : "");
   }
   /** How much harder an enraged boss hits (+30% per rage level). */
   get rageMul() { return 1 + 0.3 * (this.boss?.rage ?? 0); }
@@ -1670,6 +1788,7 @@ export class Game {
     if (p.hp > 0) return;
     p.alive = false;
     p.obj.visible = false;
+    p.deadAt = b.age;
     const last = p.stage === 2;
     this.explode(b.x + p.ox, b.y + p.oy, new THREE.Color(p.mat.color.getHex()).multiplyScalar(1.4), last ? 3 : 2);
     this.score += Math.round(((last ? 6000 : 2000) / b.parts.filter((q) => q.stage === p.stage).length * (1 + 0.2 * this.minute)) / 10) * 10;
@@ -1682,6 +1801,7 @@ export class Game {
     const next = b.parts.filter((q) => q.alive && q.stage === b.stage);
     if (next.length === 0) {
       this.say("BOSS DESTROYED", 3);
+      if (BOSS_DEFS[b.kind].twist === "escape") { this.dropCoins(b.x, b.y, 600); this.dropGift(b.x, b.y, true); this.say("JACKPOT!  THE LOOT IS YOURS", 3); }
       for (let i = 0; i < 7; i++) this.explode(b.x + b.rng.range(-240, 240), b.y + b.rng.range(-180, 180), new THREE.Color(2, 1.2, 0.5), 1.6);
       this.removeBoss();
       return;
@@ -1727,6 +1847,95 @@ export class Game {
     return max > 0 ? hp / max : 0;
   }
 
+  /** Where a boss with one of the newer flights wants to be now (a spring then pulls it there). */
+  private bossFlight(b: Boss, move: string, T: number, cx: number, home: number, dt: number): [number, number] {
+    const R = this.demo ? 110 : HALF_W - 260;  // how far either side it roams
+    const tri = (x: number) => 2 * Math.abs(2 * (x - Math.floor(x + 0.5))) - 1;  // a triangle wave, -1..1
+    const ease = (g: number) => { g = clamp(g, 0, 1); return g * g * (3 - 2 * g); };
+    const lowY = (gap: number) => clamp(this.sy + gap, -HALF_H * 0.35, home - 80);
+    switch (move) {
+      case "circuit": {
+        // Round and round the screen on a squared-off loop: along the top, down a side, low across, back up.
+        const a = T * 0.32, c = Math.cos(a), s = Math.sin(a);
+        return [cx + R * Math.sign(c) * Math.abs(c) ** 0.35, home - 150 + 160 * Math.sign(s) * Math.abs(s) ** 0.35];
+      }
+      case "scissor": {
+        // Snaps from side to side and holds there, like blades closing.
+        const s = Math.sin(T * 0.85);
+        return [cx + R * 0.9 * Math.sign(s) * Math.min(1, Math.abs(s) * 3), home + 10 * Math.sin(T * 3)];
+      }
+      case "pendulum": {
+        // Swings like a pendulum hung far above the screen: lowest in the middle, rising at each end.
+        const ang = 0.55 * Math.sin(T * 0.7), L = this.demo ? 220 : 620;
+        return [cx + L * Math.sin(ang), home - 30 + L * (1 - Math.cos(ang))];
+      }
+      case "lunge": {
+        // Every few seconds the heads snap across to where you are, then it settles back to the middle.
+        const cyc = 3.6, n = Math.floor(T / cyc), q = T % cyc;
+        if (b.goal[2] !== n + 1) b.goal = [clamp(this.sx, cx - R, cx + R), 0, n + 1];
+        const g = q < 0.45 ? ease(q / 0.45) : 1 - ease((q - 1.2) / 2);
+        return [cx + (b.goal[0] - cx) * g, home - 40 * g];
+      }
+      case "mirror": return [clamp(2 * cx - this.sx, cx - R, cx + R), home + 20 * Math.sin(T * 0.9)];  // always across from you
+      case "orbit": return [cx + R * 0.7 * Math.cos(T * 0.3), home - 160 + 140 * Math.sin(T * 0.3)];  // a slow wide circle round the middle
+      case "dive": case "drop": {
+        // Every 7 s it dives at where you are and climbs back - in a swooping arc (dive), or straight down a thread (drop).
+        const cyc = 7, n = Math.floor(T / cyc), q = T % cyc;
+        if (b.goal[2] !== n + 1) b.goal = [clamp(this.sx, cx - R, cx + R), lowY(move === "dive" ? 300 : 270), n + 1];
+        const hx = move === "drop" ? cx + R * 0.8 * Math.sin(T * 0.25) : cx + R * 0.4 * Math.sin(T * 0.4);
+        if (q < 3.8) return [hx, home + (q > 3 ? 50 * ease((q - 3) / 0.8) : 0)];  // drifts about, then rises (the warning)
+        const down = ease((q - 3.8) / 0.6), up = ease((q - 5.2) / 1.6), g = down * (1 - up);
+        if (move === "drop" && Math.random() < 0.5) this.spark(b.x + (Math.random() - 0.5) * 8, b.y + 40 + Math.random() * (HALF_H - b.y), 0, 0, 0.15, new THREE.Color(0.9, 0.9, 1.1));  // the thread
+        return [hx + (b.goal[0] - hx) * (move === "drop" ? Math.min(1, down * 3) * (1 - up) : g), home + 50 + (b.goal[1] - home - 50) * g];
+      }
+      case "gust": {
+        // Blown about: long sudden lurches sideways, wind streaking past.
+        if (T >= b.goal[2]) { b.goal = [cx + (b.x > cx ? -1 : 1) * b.rng.range(0.4, 1) * R, home + b.rng.range(-60, 20), T + b.rng.range(1.8, 3)]; for (let i = 0; i < 12; i++) this.spark(b.x, b.y + (Math.random() - 0.5) * 200, Math.sign(b.goal[0] - b.x) * 900, 0, 0.4, new THREE.Color(0.8, 0.9, 1.6)); }
+        return [b.goal[0], b.goal[1]];
+      }
+      case "sink": {
+        // Up for a while, then it sinks away off the top (and can't be hit) and rises again elsewhere.
+        const cyc = 10, q = T % cyc, n = Math.floor(T / cyc);
+        const gone = q < 6 ? 0 : q < 7.2 ? ease((q - 6) / 1.2) : q < 8.4 ? 1 : 1 - ease((q - 8.4) / 1.6);
+        const x = cx + R * 0.6 * Math.sin(n * 2.1);
+        if (gone > 0 && gone < 1 && Math.random() < 0.6) this.spark(b.x + (Math.random() - 0.5) * 300, HALF_H - 10, 0, -120, 0.4, new THREE.Color(1.6, 1.2, 0.5));
+        return [x, home + gone * (HALF_H + 260 - home)];
+      }
+      case "advance": {
+        // Creeps down toward you over 8 s, then pulls back fast.
+        const q = T % 10, g = q < 8 ? ease(q / 8) : 1 - ease((q - 8) / 1.2);
+        return [cx + (clamp(this.sx, cx - R, cx + R) - cx) * 0.35 * g + 40 * Math.sin(T * 0.6), home + (lowY(320) - home) * g];
+      }
+      case "zigzag": {
+        // Straight lines along a Z: across the top, diagonally down, across the bottom, and back.
+        const pts: [number, number][] = [[-1, 30], [1, 30], [-1, -140], [1, -140]], seg = 1.7, n = Math.floor(T / seg), g = ease((T % seg) / 0.9);
+        const a = pts[n % 4], c = pts[(n + 1) % 4];
+        return [cx + R * (a[0] + (c[0] - a[0]) * g), home + a[1] + (c[1] - a[1]) * g];
+      }
+      case "quake": {
+        // Walks toward you in heavy stomps; each landing shakes the screen.
+        const st = 2.4, n = Math.floor(T / st), q = T % st;
+        if (b.goal[2] !== n + 1) { const from = b.goal[2] === 0 ? cx : b.goal[0]; b.goal = [from + clamp(this.sx - from, -130, 130), from, n + 1]; }
+        if (q > 0.8 && q - dt <= 0.8) { this.flash = Math.max(this.flash, 0.12); sfx("boomSmall", b.x / HALF_W, 0.6, 0.6); this.burst(b.x, b.y - 100, new THREE.Color(2.4, 0.9, 0.3), 16, 260); }
+        const g = ease(q / 0.8);
+        return [clamp(b.goal[1] + (b.goal[0] - b.goal[1]) * g, cx - R, cx + R), home + 70 * Math.sin(Math.PI * Math.min(1, q / 0.8))];
+      }
+      case "hop": {
+        // Hops between left, middle and right in high arcs, pausing to deal between hops.
+        const spots = [-1, 0, 1, 0], st = 2.2, n = Math.floor(T / st), q = T % st, g = ease(q / 0.8);
+        const a = spots[n % 4], c = spots[(n + 1) % 4];
+        return [cx + R * 0.8 * (a + (c - a) * g), home + 110 * Math.sin(Math.PI * Math.min(1, q / 0.8))];
+      }
+      case "bounce": return [cx + R * tri(T * 0.11), home - 90 + 110 * tri(T * 0.17 + 0.25)];  // straight lines, bouncing off the walls of a box
+      case "beat": {
+        // Conducts in four: down, left, right, up - one beat each.
+        const beat = 0.6, pts: [number, number][] = [[0, -70], [-1, -20], [1, -20], [0, 60]], n = Math.floor(T / beat), p = pts[n % 4];
+        return [cx + p[0] * R * 0.45, home + p[1]];
+      }
+    }
+    return [cx, home];
+  }
+
   private updateBoss(dt: number) {
     const next = this.level.bosses[this.bossIndex];
     if (!this.boss && next && this.dist >= next.at && !this.portal && !this.tunnel) { this.spawnBoss(next.kind); this.bossIndex++; }
@@ -1761,6 +1970,7 @@ export class Game {
       if (T >= b.goal[2]) b.goal = [cx + b.rng.range(-1, 1) * (this.demo ? 70 : 220), home + b.rng.range(-30, 25), T + b.rng.range(2.2, 3.2)];
       tx = b.goal[0] + Math.sin(T * 13) * 5; ty = b.goal[1] + Math.sin(T * 17) * 4;
     }
+    else if (def.move && BOSS_FLIGHTS.has(def.move)) [tx, ty] = this.bossFlight(b, def.move, T, cx, home, dt);
     else tx += wave(30, 0.5, 1.1, 3);
     if (b.leaving) ty = HALF_H + 600;
     if (b.kind === "warden") {
@@ -1798,7 +2008,7 @@ export class Game {
       if (b.passT > P + gap) { b.passT = 0; b.passDir = -b.passDir; }
     } else {
       // A spring follows the target: eases in, overshoots a touch, settles - it sways rather than slides.
-      const darty = b.kind === "hive" || def.move === "dart";
+      const darty = b.kind === "hive" || def.move === "dart" || SNAPPY_FLIGHTS.has(def.move ?? "");
       const k = b.leaving ? 2.2 : darty ? 7 : b.kind === "mothership" ? 1.6 : 3.2, damp = darty ? 4.2 : 2.5;
       b.vx += ((tx - b.x) * k - b.vx * damp) * dt;
       b.vy += ((ty - b.y) * k - b.vy * damp) * dt;
@@ -1813,7 +2023,8 @@ export class Game {
     for (const p of b.parts) if ((p.punchT ?? -1) >= 0) this.updatePunch(b, p, dt);
     if (b.kind === "turtle") this.updateTuck(b, dt);
     if (b.kind === "kraken") this.updateTentacles(b, dt, R);
-    if (b.kind !== "turtle" && b.kind !== "warden") { const h = b.attack?.kind === "hide" && b.attack.phase === "fire"; if (h !== b.hidden) { b.hidden = h; this.refreshShields(); } }
+    if (def.twist) this.bossTwist(b, def, dt);
+    if (b.kind !== "turtle" && b.kind !== "warden" && def.twist !== "bloom") { const h = b.attack?.kind === "hide" && b.attack.phase === "fire"; if (h !== b.hidden) { b.hidden = h; this.refreshShields(); } }
     if (b.attack?.kind === "pull" && b.attack.phase === "fire" && this.dead <= 0) {
       // Gravity: the ship is drawn toward the boss.
       const dx = b.x - this.sx, dy = b.y - this.sy, l = Math.hypot(dx, dy) || 1;
@@ -1952,7 +2163,7 @@ export class Game {
     const e = this.spawn("proto", x, y, i % 2 ? -1 : 1, i, depth > 0, 4000 + this.waveIndex++ * 31);
     this.protoSpec = null;
     e.pr = { spec, base, i, n, gid, depth, hitT: -9, absorbed: 0, provoked: false, aimT: 0, aimDir: [0, -1], aimKind: "", sprayT: 0, acc: 0, rate: 1, step: 0, spin: 0, ghost: false,
-      lastFire: -9, locked: null, next: 0, under: false, enraged: false, trail: [] };
+      lastFire: -9, locked: null, next: 0, under: false, enraged: false, trail: [], fire2T: spec.every2 ? 0.8 + Math.random() * spec.every2 : 99 };
     const mv = PROTO_MOVES[spec.move]; if (mv) e.move = mv;
     return e;
   }
@@ -1967,6 +2178,9 @@ export class Game {
       else if (spec.move === "bottom") { x = (i % 2 ? 1 : -1) * (HALF_W + 30); y = -HALF_H + 70; }
       else if (spec.move === "flock") { x = X + (Math.random() - 0.5) * 220; y = top + Math.random() * 90; }
       else if (spec.move === "snake") { x = X; y = top; }
+      else if (spec.move === "edge") { x = X + (i % 2 ? -1 : 1) * (this.demo ? 300 : HALF_W - 100); y = top + i * 140; }
+      else if (spec.move === "courier") { x = X + (gid % 2 ? 1 : -1) * (this.demo ? 560 : HALF_W + 60); y = HALF_H * 0.55; }
+      else if (spec.move === "tether") { x = X + (Math.floor(i / 2) - (Math.ceil(n / 2) - 1) / 2) * 280; y = top; }
       this.spawnProto(spec, x, y, i, n, gid);
     }
     if (spec.with) for (let k = 0; k < spec.with[1]; k++) this.spawn(spec.with[0], X + (k - (spec.with[1] - 1) / 2) * 120, top + 60 + k * 50, k % 2 ? 1 : -1, 0, false, 5100 + this.waveIndex++ * 7);
@@ -1977,6 +2191,10 @@ export class Game {
     const steer = (tx: number, ty: number, v: number, rate: number) => { const dx = tx - e.x, dy = ty - e.y, l = Math.hypot(dx, dy) || 1, q = 1 - Math.exp(-dt * rate); e.vx += ((dx / l) * v - e.vx) * q; e.vy += ((dy / l) * v - e.vy) * q; };
     const go = () => { e.x += e.vx * dt; e.y += e.vy * dt; };
     const lock = () => { if (!P.locked) { const dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1; P.locked = [dx / l, dy / l]; } return P.locked; };
+    // How far either side of the middle the newer flights roam (less in the gallery); and an eased way in
+    // from where it appeared to its flight path over the first `dur` seconds.
+    const W = this.demo ? 300 : HALF_W - 100;
+    const enter = (fx: number, fy: number, dur: number) => { const g = Math.min(1, t / dur), ef = g * g * (3 - 2 * g); e.x = e.sx + (fx - e.sx) * ef; e.y = e.sy + (fy - e.sy) * ef; };
     switch (sp.move) {
       case "drift": e.x = e.sx + Math.sin(t * 1.2 + P.i) * 30; e.y = e.sy - 95 * t; break;
       case "fall": e.x = e.sx + side * 70 * t; e.y = e.sy - 230 * t; break;
@@ -2019,6 +2237,215 @@ export class Game {
         break;
       }
       case "snake": { const k = 0.47, tt = Math.max(0, t - P.i * 0.22), s = P.gid % 2 ? 1 : -1; e.x = e.sx + s * 320 * k * Math.sin(tt * 1.6); e.y = e.sy - 380 * k * tt; break; }
+      // --- The newer flights: each draws its own shape on screen ---
+      case "swoop": {
+        // In high on one side, a dive in an arc through where you were, up and out high on the far side; twice.
+        const tt = Math.max(0, t - P.i * 0.35), u = tt / 3.2, pass = Math.floor(u), f = u - pass;
+        if (pass >= 2) { e.y += 420 * dt; e.x += -side * 200 * dt; break; }
+        if (P.step !== pass + 1) { P.step = pass + 1; P.way = [clamp(this.sx, cx - W + 60, cx + W - 60), clamp(this.sy + 170, -HALF_H * 0.4, HALF_H * 0.3)]; }
+        const d = pass % 2 ? -side : side, ax = cx + d * (W + 140), bx = cx - d * (W + 140), ay = HALF_H + 50, [lx, ly] = P.way!;
+        const qx = 2 * lx - (ax + bx) / 2, qy = 2 * ly - ay;  // the curve passes through the low point halfway
+        e.x = (1 - f) ** 2 * ax + 2 * f * (1 - f) * qx + f * f * bx; e.y = (1 - f) ** 2 * ay + 2 * f * (1 - f) * qy + f * f * ay;
+        break;
+      }
+      case "fig8": {
+        // A figure of eight across the top half, each one a little out of step with the next.
+        const w = 0.55, ph = P.i * 0.55, y0 = HALF_H * 0.38 - (P.i % 3) * 45 - Math.max(0, t - 13) * 280;
+        enter(cx + W * 0.8 * Math.sin(t * w + ph), y0 + 115 * Math.sin(2 * (t * w + ph)), 1.6);
+        break;
+      }
+      case "invader": {
+        // Marches in steps: across, a row down, back across - stiff and in time.
+        const A = Math.max(60, Math.min(230, W - Math.abs(e.sx - cx) - 30)), L = Math.max(0.8, (2 * A) / 140);
+        const n = Math.floor(t / L), f = Math.floor(((t % L) / L) * 8) / 8, dir = n % 2 ? -1 : 1;
+        e.x = e.sx + dir * A * (2 * f - 1);
+        e.y = e.sy - Math.min(t, 1) * 190 - Math.min(n, 6) * 55 - (t > 16 ? 320 * (t - 16) : 0);
+        break;
+      }
+      case "corners": {
+        // Dashes in straight lines from one spot near the screen's edge to another, stops, shoots, dashes on.
+        if (t > 14) { e.y += 380 * dt; break; }
+        if (t >= P.next) {
+          const spots = [[-1, 0.8], [1, 0.8], [-1, 0.3], [1, 0.3], [-0.5, 0.92], [0.5, 0.92], [0, 0.55]];
+          let s = spots[Math.floor(Math.random() * spots.length)], tries = 0;
+          while (P.way && Math.abs(cx + s[0] * (W - 30) - P.way[2]) < 80 && Math.abs(HALF_H * s[1] - 50 - P.way[3]) < 80 && tries++ < 6) s = spots[Math.floor(Math.random() * spots.length)];
+          P.way = [e.x, e.y, cx + s[0] * (W - 30), HALF_H * s[1] - 50, t];
+          P.next = t + 1.8;
+          e.fire = Math.min(e.fire, 0.7);  // shoots right after it stops
+        }
+        const [fx, fy, gx, gy, t0] = P.way!, g = clamp((t - t0) / 0.42, 0, 1), ef = g * g * (3 - 2 * g);
+        e.x = fx + (gx - fx) * ef; e.y = fy + (gy - fy) * ef;
+        if (g < 1 && Math.random() < 0.6) this.spark(e.x, e.y, (fx - gx) * 0.5, (fy - gy) * 0.5, 0.2, e.color.clone());
+        break;
+      }
+      case "yoyo": {
+        // Hangs high on a thread, drops at you, holds a moment (and fires), reels back up; it follows you while it hangs.
+        const y0 = HALF_H - 120 - (P.i % 2) * 50;
+        if (t > 15) { e.y += 360 * dt; break; }
+        if (t < 1.2) { e.y = e.sy + (y0 - e.sy) * (t / 1.2); break; }
+        const cyc = 2.9, c = t - 1.2 + P.i * 0.7, n = Math.floor(c / cyc), q = c % cyc;
+        const low = clamp(this.sy + 200, -HALF_H + 190, y0 - 160);
+        if (q < 1.1) { e.y = y0; e.x = clamp(e.x + clamp(this.sx - e.x, -150 * dt, 150 * dt), cx - W, cx + W); }
+        else if (q < 1.4) { const g = (q - 1.1) / 0.3; e.y = y0 + (low - y0) * g * g; }
+        else if (q < 1.8) { e.y = low; if (P.step !== n + 1) { P.step = n + 1; e.fire = Math.min(e.fire, 0.05); } }
+        else { const g = (q - 1.8) / 1.1, ef = g * g * (3 - 2 * g); e.y = low + (y0 - low) * ef; }
+        if (Math.random() < 0.35) { const f = Math.random(); this.spark(e.x, e.y + (HALF_H + 20 - e.y) * f, 0, 0, 0.12, e.color.clone().multiplyScalar(0.6)); }  // the thread
+        break;
+      }
+      case "vortex": {
+        // Spirals in toward a point high on screen, round and round, then spins out again and away.
+        const R = (t < 8 ? 500 - 48 * t : 116 + 280 * (t - 8)) * (this.demo ? 0.5 : 1), a = side * t * 1.5 + (P.i * Math.PI * 2) / P.n;
+        enter(cx + Math.cos(a) * R, HALF_H * 0.3 + Math.sin(a) * R * 0.55, 1);
+        break;
+      }
+      case "hopper": {
+        // Hops across the screen in arcs, a little lower each time, turning back at the edges.
+        const H = 1.05, n = Math.floor(t / H), f = (t % H) / H;
+        if (P.step !== n + 1) {
+          const x0 = n === 0 ? e.sx : P.way![0] + P.way![1] * 190;
+          let d = n === 0 ? side : P.way![1];
+          if (Math.abs(x0 + d * 190 - cx) > W) d = -d;
+          P.step = n + 1; P.way = [x0, d];
+          if (n > 0) { this.burst(e.x, e.y - e.r, e.color, 5, 120); e.fire = Math.min(e.fire, 0.1); }  // lands - and shoots
+        }
+        const yb = (k: number) => k === 0 ? e.sy : HALF_H * 0.55 - (k - 1) * 42;
+        e.x = P.way![0] + P.way![1] * 190 * f;
+        e.y = yb(n) + (yb(n + 1) - yb(n)) * f + 130 * 4 * f * (1 - f);
+        break;
+      }
+      case "edge": {
+        // Slides down a side wall, then cuts straight across the screen above you, then on down the other wall.
+        const wall = cx + side * (W + 10);
+        if (P.step === 0) { e.x += clamp(wall - e.x, -500 * dt, 500 * dt); e.y -= 230 * dt; if (e.y < Math.max(this.sy + 150, -HALF_H * 0.3) && Math.abs(e.x - wall) < 5) { P.step = 1; this.burst(e.x, e.y, e.color, 8, 200); } }
+        else if (P.step === 1) { e.x -= side * 600 * dt; if (Math.random() < 0.7) this.spark(e.x + side * e.r, e.y, side * 120, 0, 0.3, e.color.clone()); if (side * (e.x - cx) < -W) P.step = 2; }
+        else e.y -= 260 * dt;
+        break;
+      }
+      case "tether": {
+        // Pairs spin round each other on a glowing tether as they come down, hold, then drop away.
+        const pair = Math.floor(P.i / 2), np = Math.ceil(P.n / 2), ccx = cx + (pair - (np - 1) / 2) * 280;
+        const ccy = Math.max(HALF_H * 0.3, HALF_H + 60 - 160 * t) - (t > 14 ? 260 * (t - 14) : 0);
+        const a = t * 2.2 * (pair % 2 ? -1 : 1) + (P.i % 2) * Math.PI, rr = 85 + 25 * Math.sin(t * 1.3);
+        e.x = ccx + Math.cos(a) * rr; e.y = ccy + Math.sin(a) * rr;
+        if (P.i % 2 === 0 && Math.random() < 0.6 && this.enemies.some((o) => o.pr?.gid === P.gid && o.pr.i === P.i + 1 && o.dying <= 0)) {
+          const s = Math.random() * 2 - 1; this.spark(ccx + Math.cos(a) * rr * s, ccy + Math.sin(a) * rr * s, 0, 0, 0.1, e.color.clone());
+        }
+        break;
+      }
+      case "spring": {
+        // Bounces as if on a spring floor, high and hard, while it drifts slowly down.
+        const floor = Math.max(HALF_H * 0.05, e.sy - 220 * t - 170) - (t > 14 ? 280 * (t - 14) : 0);
+        e.x = e.sx + side * 50 * Math.sin(t * 0.7);
+        e.y = floor + Math.abs(Math.sin(t * 2.4 + P.i)) * 190;
+        break;
+      }
+      case "strafe": {
+        // Fast runs across the screen at one height, a stop at each end, a lane lower each time.
+        const lane = HALF_H - 130 - (P.i % 2) * 60, L = 2.1, run = 0.75, leave = t > 15 ? 320 * (t - 15) : 0;
+        if (t < 1) { e.x = e.sx + (cx + side * W - e.sx) * t; e.y = e.sy + (lane - e.sy) * t; break; }
+        const n = Math.floor((t - 1) / L), g = clamp(((t - 1) % L) / run, 0, 1), ef = g * g * (3 - 2 * g), d = n % 2 ? -side : side;
+        e.x = cx + d * W * (1 - 2 * ef); e.y = lane - Math.min(n, 5) * 55 - leave;
+        if (g > 0 && g < 1 && Math.random() < 0.7) this.spark(e.x + d * e.r, e.y, d * 160, 0, 0.25, e.color.clone());
+        break;
+      }
+      case "stalk": {
+        // Hunts round you like a hawk: swings from side to side over you at a distance, slowly closing in,
+        // then breaks off and leaves. (Over you, not below: you're usually low on the screen.)
+        if (t > 12 || !hunt) { steer(e.x, HALF_H + 400, 420, 2); go(); break; }
+        const a = Math.PI / 2 + side * 1.25 * Math.sin(t * 0.8 + P.i), rr = Math.max(220, 360 - 12 * t);
+        steer(clamp(this.sx + Math.cos(a) * rr, Math.max(-HALF_W + 50, cx - W - 50), Math.min(HALF_W - 50, cx + W + 50)), clamp(this.sy + Math.sin(a) * rr, -HALF_H + 50, HALF_H - 40), 560, 4); go();
+        break;
+      }
+      case "courier": {
+        // Gift Prism: streaks across from one side to the other, flashing every colour.
+        const dir = e.sx < cx ? 1 : -1, hue = (t * 0.9) % 1;
+        e.x = e.sx + dir * 380 * t; e.y = e.sy - 20 * t + 45 * Math.sin(t * 2.2);
+        for (const m of e.mats) m.color.setHSL(hue, 1, 0.6).multiplyScalar(2.2);
+        e.obj.rotation.z = t * 3;
+        if (Math.random() < 0.6) this.spark(e.x - dir * e.r, e.y, -dir * 140, 0, 0.35, new THREE.Color().setHSL(hue, 1, 0.6).multiplyScalar(2));
+        break;
+      }
+      case "formation": {
+        // Neon Choir: a grid near the top that sways together; one note at a time swoops down at you in an
+        // arc, fires, and comes back in from the top to its place.
+        const cols = 6, col = P.i % cols, row = Math.floor(P.i / cols), gap = this.demo ? 70 : 95;
+        const slotX = cx + (col - (cols - 1) / 2) * gap + 45 * Math.sin(t * 0.7), slotY = HALF_H - 130 - row * 70 + 8 * Math.sin(t * 1.4 + col) + (t > 32 ? 320 * (t - 32) : 0);
+        const every = 0.95, cycle = P.n * every, order = (P.i * 5) % P.n, u = t - 3 - order * every;
+        const m = u >= 0 ? Math.floor(u / cycle) : -1, d = u - m * cycle, s = col < cols / 2 ? -1 : 1;
+        if (m >= 0 && 3 + order * every + m * cycle < 29 && d < 3.4) {
+          if (!P.way || P.way[0] !== m) P.way = [m, hunt ? clamp(this.sx, cx - W, cx + W) : slotX];
+          if (d < 1.9) {
+            // Out to the side, then down through where you were when it broke off.
+            const g = d / 1.9, h = 1 - g, ccx = slotX + s * 300, ccy = slotY - 150, ex = P.way[1], ey = -HALF_H - 90;
+            e.x = h * h * slotX + 2 * h * g * ccx + g * g * ex; e.y = h * h * slotY + 2 * h * g * ccy + g * g * ey;
+            if (d >= 0.55 && d - dt * e.pace < 0.55 && hunt) { const ax = this.sx - e.x, ay = this.sy - e.y, l = Math.hypot(ax, ay) || 1; this.protoFire(e, ax / l, ay / l, "aim:1:0:460"); }
+          } else { const g = (d - 1.9) / 1.5, ef = g * g * (3 - 2 * g); e.x = slotX; e.y = HALF_H + 80 + (slotY - HALF_H - 80) * ef; }
+        } else if (t < 2.2) enter(slotX, slotY, 2.2);
+        else { e.x = slotX; e.y = slotY; }
+        break;
+      }
+      case "siphon": {
+        // Hovers over you and lowers a tractor beam: stay in it and it takes your wingman (or a weapon
+        // level) and flees upward with it. Two beams at most, then it leaves.
+        const w = P.way ?? (P.way = [0, 0, 0]);  // phase (0 hover, 1 beam, 2 flee, 3 leave), when it began, beams used
+        const since = t - w[1];
+        if (w[0] === 0) {
+          steer(clamp(hunt ? this.sx : e.x, cx - W, cx + W), clamp(this.sy + 320, -HALF_H + 260, HALF_H - 170), 340, 3); go();
+          if (!hunt) { w[0] = 3; w[1] = t; }
+          else if (since > 1.6 && t > 2 && (Math.abs(e.x - this.sx) < 70 || since > 4)) { w[0] = 1; w[1] = t; P.acc = 0; }
+        } else if (w[0] === 1) {
+          const dr = Math.exp(-dt * 5); e.vx *= dr; e.vy *= dr; go();
+          const L = 430, top = e.y - e.r * 0.6, live = since > 0.6;
+          // The cone: narrow at the emitter, 240 px across at the bottom (dim while it warms up).
+          for (let k = 0; k < (live ? 6 : 2); k++) { const f = Math.random(), hw = 14 + 106 * f; this.spark(e.x + (Math.random() * 2 - 1) * hw, top - f * L, 0, live ? 170 : 0, 0.18, live ? new THREE.Color(1.4, 0.7, 2.6) : new THREE.Color(0.7, 0.45, 1.3)); }
+          if (live && this.dead <= 0) {
+            const f = (top - this.sy) / L, hw = 14 + 106 * f;
+            if (f > 0 && f < 1 && Math.abs(this.sx - e.x) < hw + this.hitR) {
+              // Caught: drawn to the middle of the beam and up.
+              P.acc += dt;
+              this.sx += clamp(e.x - this.sx, -1, 1) * 80 * dt; this.sy = Math.min(this.sy + 70 * dt, HALF_H - 60);
+              if (P.acc > 0.8) { this.siphonSteal(e); w[0] = P.stole ? 2 : 3; w[1] = t; }
+            } else P.acc = Math.max(0, P.acc - dt);
+          }
+          if (w[0] === 1 && since > 3) { w[2]++; w[0] = w[2] >= 2 ? 3 : 0; w[1] = t; }
+        } else if (w[0] === 2) {
+          // Getting away with it: a gloating weave for a moment, then a slow climb - time to shoot it down.
+          steer(clamp(e.x + Math.sin(t * 2.5) * 220, cx - W, cx + W), since < 1.5 ? e.y : HALF_H + 500, since < 1.5 ? 200 : 85, 2.5); go();
+        } else { steer(e.x, HALF_H + 500, 420, 2.5); go(); }
+        if (P.captive) P.captive.scale.setScalar(1 + 0.15 * Math.sin(t * 9));
+        break;
+      }
+      case "anchor": {
+        // Spark Hatchery: drops to a spot near the top and holds, sinking slowly. Its iris opens for a
+        // second every 2.8 s and a line of four sparklings streams out.
+        const hx = cx + side * W * 0.55, hy = HALF_H * 0.45;
+        if (t < 1.6) enter(hx, hy, 1.6);
+        else { e.x = hx + 10 * Math.sin(t * 0.9); e.y = hy - 10 * (t - 1.6) - (t > 18 ? 260 * (t - 18) : 0); }
+        const cyc = (t - 1.6) % 2.8, open = t > 1.6 && t < 18 && cyc > 1.7;
+        if (open && !P.open) { this.burst(e.x, e.y, e.color, 14, 240); sfx("shield", e.x / HALF_W, 0.3, 0.7); }
+        P.open = open;
+        e.obj.rotation.z += dt * (open ? 5 : 0.4);
+        for (const m of e.mats) m.opacity = open ? 1 : 0.6;
+        if (open) {
+          const k = Math.floor((cyc - 1.7) / 0.22), k0 = Math.floor((cyc - dt * e.pace - 1.7) / 0.22);
+          if (k !== k0 && k < 4 && this.enemies.length < 40) this.spawnProto(SPARKLING, e.x, e.y - e.r * 0.4, k, 4, P.gid + 100000);
+        }
+        break;
+      }
+      case "trickle": {
+        // A sparkling: weaves down, drifting toward you.
+        e.sx += clamp((hunt && t < 5 ? this.sx : e.sx) - e.sx, -1, 1) * 90 * dt;
+        e.x = e.sx + 55 * Math.sin(t * 4 + P.i * 0.8); e.y = e.sy - 250 * t;
+        break;
+      }
+      case "stream": {
+        // Spite Swarm: single file along an S across the screen.
+        const s0 = P.gid % 2 ? 1 : -1, u = t - P.i * 0.3;
+        if (u < 0) { e.x = cx - s0 * (W + 120); e.y = HALF_H + 150; break; }
+        e.x = cx - s0 * (W + 120) + s0 * 300 * u; e.y = HALF_H * 0.7 - 70 * u + 170 * Math.sin(u * 1.5);
+        e.obj.rotation.z = Math.atan2(-s0 * 300, -70 + 255 * Math.cos(u * 1.5)) + Math.PI;
+        break;
+      }
       default: { const [px, py] = this.path(e, t); e.x = e.sx + px + e.ox; e.y = e.sy + py + e.oy; }
     }
     // Tricks that run all the time.
@@ -2066,6 +2493,85 @@ export class Game {
     }
     // A sweeping spray (gatling, pylon).
     if (P.sprayT > 0) { P.sprayT -= dt; P.acc += dt; while (P.acc > 0.08) { P.acc -= 0.08; const ang = -Math.PI / 2 + Math.sin(P.sprayT * 2.4) * 1.0; this.fireShots(e, Math.cos(ang), Math.sin(ang), 1, 0, 460, new THREE.Color(sp.color).multiplyScalar(2.2), 8); } }
+  }
+  /** A Siphon's beam caught you: it takes your wingman, or else a weapon level (or, with nothing to take, it hurts). */
+  private siphonSteal(e: Enemy) {
+    const P = e.pr!;
+    if (this.has("wingman")) { this.addons = this.addons.filter((a) => a !== "wingman"); P.stole = "wingman"; }
+    else if (this.weapon > 1) { this.weapon--; P.stole = "weapon"; }
+    else { this.hurt(20 * e.dmgMul); return; }
+    // The stolen goods hang under it, pulsing.
+    const mat = lineMaterial(0xaaf0ff, 2.5, 2.2); e.mats.push(mat);
+    P.captive = polylines([vv([[0, -16], [12, 12], [0, 5], [-12, 12], [0, -16]])], false, mat);
+    P.captive.position.set(0, -e.r - 26, 1); e.obj.add(P.captive);
+    this.say(P.stole === "wingman" ? "WINGMAN SIPHONED - SHOOT IT DOWN TO GET IT BACK!" : "WEAPON LEVEL SIPHONED - SHOOT IT DOWN TO GET IT BACK!", 2.5);
+    sfx("warning", e.x / HALF_W, 0.7, 1.4);
+    this.flash = Math.max(this.flash, 0.15);
+  }
+
+  // --- Upgrade orbs ---
+  /** Drop an orb holding the next bonus upgrade (it counts as that bonus). */
+  private dropGift(x: number, y: number, quiet = false) {
+    const kind = this.nextUpgrade;
+    this.bonusIndex++;
+    const mat = lineMaterial(UPGRADES[kind].color, 3, 2.4);
+    const obj = polylines([vv([[0, 22], [18, 0], [0, -22], [-18, 0], [0, 22]]), circle(9, 16)], [false, true], mat);
+    this.root.add(obj);
+    this.gifts.push({ x, y, age: 0, kind, obj, mat });
+    if (!quiet) this.say(`UPGRADE ORB: ${UPGRADES[kind].name} - GRAB IT`, 2);
+  }
+  /** Orbs drift down slowly; close to the ship they're drawn in and taken. */
+  private updateGifts(dt: number) {
+    for (const g of this.gifts) {
+      g.age += dt;
+      const dx = this.sx - g.x, dy = this.sy - g.y, d = Math.hypot(dx, dy) || 1;
+      if (this.dead <= 0 && d < 160) { g.x += (dx / d) * 480 * dt; g.y += (dy / d) * 480 * dt; }
+      else { g.y -= 70 * dt; g.x += Math.sin(g.age * 2) * 30 * dt; }
+      g.obj.position.set(g.x, g.y, 4); g.obj.rotation.z = g.age * 2; g.obj.scale.setScalar(1 + 0.15 * Math.sin(g.age * 6));
+      g.obj.visible = g.age < 14 || Math.floor(g.age * 8) % 2 === 0;
+      if (this.dead <= 0 && d < this.ramR + 22) { this.take(g.kind); this.burst(g.x, g.y, new THREE.Color(UPGRADES[g.kind].color).multiplyScalar(2), 30, 320); g.age = 99; }
+    }
+    for (const g of this.gifts) if (g.age > 17 || g.y < -HALF_H - 60) this.dropGiftObj(g);
+    this.gifts = this.gifts.filter((g) => g.age <= 17 && g.y >= -HALF_H - 60);
+  }
+  private dropGiftObj(g: { obj: THREE.Object3D; mat: LineMaterial }) {
+    this.root.remove(g.obj);
+    g.obj.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
+    disposeMaterial(g.mat);
+  }
+  private clearGifts() { for (const g of this.gifts) this.dropGiftObj(g); this.gifts = []; this.spoiledGids.clear(); }
+
+  /** Concept bosses' own rules. Regrow: a destroyed wall plate comes back after 7 s while its layer still
+   *  stands. Bloom: shielded all over except about 3 s in every 6.5, and it attacks only while open.
+   *  Escape: ESCAPE_AFTER s into the fight it leaves with the loot. */
+  private bossTwist(b: Boss, def: BossDef, dt: number) {
+    if (def.twist === "regrow") {
+      for (const p of b.parts) {
+        if (p.alive || p.stage !== b.stage || p.deadAt === undefined) continue;
+        const left = p.deadAt + 7 - b.age, wx = b.x + p.ox, wy = b.y + p.oy, c = new THREE.Color(p.mat.color.getHex()).multiplyScalar(2);
+        if (left < 2 && Math.random() < 0.6) { const a = Math.random() * Math.PI * 2; this.spark(wx + Math.cos(a) * p.r * 1.5, wy + Math.sin(a) * p.r * 1.5, -Math.cos(a) * 90, -Math.sin(a) * 90, 0.3, c); }
+        if (left <= 0) {
+          p.alive = true; p.hp = p.maxHp * 0.6; p.obj.visible = true; p.deadAt = undefined;
+          this.burst(wx, wy, c, 16, 240); sfx("shield", wx / HALF_W, 0.4, 0.8);
+          this.say(`${p.label}: A PLATE GREW BACK`, 1.5);
+          this.refreshShields();
+        }
+      }
+    } else if (def.twist === "bloom") {
+      const cyc = b.age % 6.5, open = cyc > 3.5 || b.leaving;
+      if (b.hidden === open) {
+        b.hidden = !open; this.refreshShields();
+        if (open) { this.burst(b.x, b.y, new THREE.Color(def.color).multiplyScalar(2), 30, 420); sfx("warning", b.x / HALF_W, 0.5, 1.5); }
+      }
+      if (!open) { if (b.attack) this.endAttack(b); b.nextAttack = Math.max(b.nextAttack, 0.25); }
+      // Bright while open, dim while shut, flickering just before it opens.
+      const warn = !open && cyc > 2.9 && Math.floor(b.age * 12) % 2 === 0;
+      if (!b.rage) b.frameMat.color.set(def.color).multiplyScalar(open || warn ? 2 : 0.6);
+    } else if (def.twist === "escape" && !b.leaving) {
+      const left = ESCAPE_AFTER - b.age;
+      if (left < 15 && left + dt >= 15) this.say("15 SECONDS - IT'S ABOUT TO RUN", 2);
+      if (left <= 0) { b.leaving = true; this.endAttack(b); this.say("THE RUNNER ESCAPED WITH THE LOOT", 2.5); }
+    }
   }
   /** A prototype's attack (its spec's fire, or `code`). */
   private protoFire(e: Enemy, ax: number, ay: number, code?: string) {
@@ -2140,6 +2646,27 @@ export class Game {
     }
     if (sx.includes("split") && P.depth < 2) for (const s of [-1, 1]) { const c = this.spawnProto(P.base, e.x + s * 24, e.y, P.i, P.n, P.gid, P.depth + 1); c.sx += s * 30; }
     if (sx.includes("coins") && scored) this.dropCoins(e.x, e.y, 120);
+    if (sx.includes("gift") && scored) this.dropGift(e.x, e.y);
+    if (sx.includes("chorus")) {
+      if (!scored) this.spoiledGids.add(P.gid);
+      else if (!this.spoiledGids.has(P.gid) && !this.enemies.some((o) => o !== e && o.dying <= 0 && o.pr?.gid === P.gid)) {
+        this.score += 1500; this.dropGift(e.x, e.y, true);
+        this.say("FULL CHORUS!  +1,500 AND AN UPGRADE ORB", 2.5);
+        this.burst(e.x, e.y, new THREE.Color(0.6, 2.4, 2), 40, 420);
+      }
+    }
+    if (P.stole) {
+      // Shot down with your stolen goods: you get them back.
+      if (P.stole === "wingman") { if (!this.has("wingman")) this.addons.push("wingman"); } else this.weapon = Math.min(5, this.weapon + 1);
+      this.say(P.stole === "wingman" ? "WINGMAN RESCUED!" : "WEAPON LEVEL RESCUED!", 2);
+      this.burst(e.x, e.y - e.r - 26, new THREE.Color(0.7, 2.2, 2.6), 26, 300); sfx("powerUp", e.x / HALF_W, 0.8);
+      P.stole = undefined;
+    }
+    if (sx.includes("spite") && scored && this.dead <= 0) {
+      // A parting shot at you - three if you were close.
+      const dx = this.sx - e.x, dy = this.sy - e.y, d = Math.hypot(dx, dy) || 1, close = d < 280;
+      this.fireShots(e, dx / d, dy / d, close ? 3 : 1, 16, close ? 400 : 330, new THREE.Color(2.6, 0.4, 0.6), 8);
+    }
     if (sx.includes("battery")) this.secCool = 0;
     if (sx.includes("net") && P.i === 0) for (const o of [...this.enemies]) if (o !== e && o.dying <= 0 && o.pr?.gid === P.gid) this.kill(o, scored);
     if (sx.includes("revive") && this.enemies.some((o) => o !== e && o.dying <= 0 && o.pr?.gid === P.gid)) this.revives.push({ base: P.base, x: e.x, y: e.y, at: this.runTime + 3, gid: P.gid, i: P.i, n: P.n });
@@ -2431,7 +2958,7 @@ export class Game {
     for (const e of [...this.enemies]) this.remove(e);
     if (this.boss) this.removeBoss();
     this.eshots = [];
-    this.coinDrops = [];
+    this.coinDrops = []; this.clearGifts();
     this.coinMesh.count = 0;
     if (this.dead > 0) { this.dead = 0; this.hull = this.maxHull; }
   }
@@ -2472,11 +2999,12 @@ export class Game {
     this.demo = kind;
     this.demoT = 0; this.demoSpawnT = 0.5; this.demoSpawnedAt = 0; this.demoPhase = -1;
     this.demoMove = "default"; this.demoVar = 0; this.manualT = 0;
+    this.labWaves = null; this.labQueue = [];
     this.weapon = kind === "ship" ? 1 : kind in BOSS_DEFS ? 4 : 3;
     this.primaries = ["pulse"];
     this.addons = [];
     this.secondary = null;
-    this.coinDrops = [];
+    this.coinDrops = []; this.clearGifts();
     for (const p of this.pools) { this.root.remove(p.obj); p.obj.geometry.dispose(); }
     this.pools = [];
     for (const w of this.waves) { this.root.remove(w.obj); w.obj.geometry.dispose(); disposeMaterial(w.mat); }
@@ -2531,6 +3059,7 @@ export class Game {
     } else {
       // Bring it on (each time with the next of its flight patterns), let it fly and fire for a good while,
       // then shoot it down; again once it's gone. Fly the ship yourself to see how it reacts.
+      if (this.labWaves) { this.updateLabWaves(dt, input); return; }
       const empty = isBoss ? !this.boss : this.enemies.length === 0;
       if (empty) { this.demoSpawnT -= dt; if (this.demoSpawnT <= 0) { this.demoSpawn(k); this.demoSpawnT = 1.2; } }
       const watch: Record<string, number> = { drone: 5, rock: 4, splitter: 6, fighter: 6, burster: 8, blinker: 9, cog: 12, prism: 8, comet: 3, gunship: 9, jelly: 8, worm: 6, zapper: 6, orbiter: 9, node: 9, turtlet: 6, squid: 7, interceptor: 9, wasp: 5, fortress: 3, dreadnought: 3, warden: 3, turtle: 3, kraken: 3, mothership: 3, hive: 3 };
@@ -2544,6 +3073,7 @@ export class Game {
         this.updateBoss(dt);
         this.updateEnemies(dt);
         this.updateShots(dt);
+        this.updateGifts(dt);
         this.updateEffects(dt);
         this.drawHits();
         return;
@@ -2571,6 +3101,44 @@ export class Game {
     this.updateBoss(dt);
     this.updateEnemies(dt);
     this.updateShots(dt);
+    this.updateGifts(dt);
+    this.updateEffects(dt);
+    this.drawHits();
+  }
+
+  /** The lab's wave test: the next wave once the field is clear (or after 30 s), each one bigger and tougher. */
+  private updateLabWaves(dt: number, input: Input) {
+    const L = this.labWaves!, boss = L.pool[0].startsWith("cb");
+    this.labT += dt;
+    for (const q of this.labQueue) q[0] -= dt;
+    while (this.labQueue.length && this.labQueue[0][0] <= 0) {
+      const k = this.labQueue.shift()![1];
+      if (k.startsWith("cb")) this.spawnBoss(k as BossKind);
+      else { const sp = PROTOS[+k.slice(1)]; if (sp) this.spawnProtoGroup(sp); }
+    }
+    const alive = this.enemies.some((e) => e.dying <= 0);
+    if (!this.labQueue.length && (boss ? !this.boss && !alive : !alive || this.labT > 30)) {
+      this.labGap -= dt;
+      if (this.labGap <= 0) {
+        const n = ++this.labWave;
+        this.labT = 0; this.labGap = 2;
+        this.labLvl = Math.min(5, 1 + Math.floor((n - 1) / 2));
+        // Groups per wave: 1, 1, 2, 2, 3, 3, 4 - fewer of the big swarms.
+        const per = boss ? 1 : PROTOS[+L.pool[0].slice(1)]?.n ?? 1;
+        const groups = boss ? 1 : Math.max(1, Math.min(1 + Math.floor((n - 1) / 2), 4, Math.floor(26 / per)));
+        for (let g = 0; g < groups; g++) {
+          const pick = !L.mix || (g === 0 && n % 2 === 1) ? L.pool[0] : L.pool[Math.floor(Math.random() * L.pool.length)];
+          this.labQueue.push([g * 2.5, pick]);
+        }
+        this.say(`WAVE ${n}  -  ENEMY LEVEL ${this.labLvl}`, 2.5);
+      }
+    }
+    this.updateShip(dt, input);
+    this.sx = Math.min(this.sx, HALF_W * 0.28);  // not under the info panel
+    this.updateBoss(dt);
+    this.updateEnemies(dt);
+    this.updateShots(dt);
+    this.updateGifts(dt);
     this.updateEffects(dt);
     this.drawHits();
   }
@@ -2653,6 +3221,8 @@ export class Game {
       e.counted = true;
       const wg = this.groups.get(e.group);
       if (wg) { wg.alive--; wg.spoiled = true; if (wg.alive <= 0) this.groups.delete(e.group); }
+      if (e.pr) this.spoiledGids.add(e.pr.gid);
+      if (e.pr?.stole) this.say(e.pr.stole === "wingman" ? "THE SIPHON GOT AWAY WITH YOUR WINGMAN" : "THE SIPHON GOT AWAY WITH A WEAPON LEVEL", 2.5);
     }
     this.root.remove(e.obj);
     e.obj.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
@@ -2709,6 +3279,8 @@ export class Game {
       }
     }
     if (burstOut.length) this.eshots.push(...burstOut);
+    // Super shots trail a bright wake.
+    for (const s of this.shots) if (s.kind === "super" && Math.random() < 0.8) this.spark(s.x + (Math.random() - 0.5) * s.r, s.y - s.r, (Math.random() - 0.5) * 60, -s.vy * 0.15, 0.25, new THREE.Color(1.2, 1.8, 2.6));
     const move = (list: Shot[]) => { for (const s of list) { if (s.grav) s.vy -= s.grav * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; if (s.bounce && Math.abs(s.x) > HALF_W - 12) { s.vx = -s.vx; s.x = clamp(s.x, -HALF_W + 12, HALF_W - 12); s.bounce--; } } };
     move(this.shots); move(this.eshots);
     // Swept: does the shot's path this frame pass within reach of the target (fast shots can't skip past)?
@@ -2721,11 +3293,12 @@ export class Game {
       if (!this.boss) break;  // (destroyed by an earlier shot this frame)
       for (const p of this.boss.parts) {
         if (!this.boss) break;
-        if (!p.alive || s.life <= 0) continue;
+        if (!p.alive || s.life <= 0 || this.boss.y + p.oy > HALF_H + p.r * 0.3) continue;  // only on screen
         if (s.hitRefs?.has(p)) continue;
         if (near(s, this.boss.x + p.ox, this.boss.y + p.oy, p.r + s.r)) {
           if (s.kind === "lava") { this.lavaBurst(s); continue; }
-          this.hitPart(p, s.dmg, s.x, s.y, false, s.kind === "missile" ? "missile" : "pulse");
+          this.hitPart(p, s.dmg, s.x, s.y, false, s.wk ?? (s.kind === "missile" ? "missile" : "pulse"));
+          if (s.kind === "super") this.superHit(s);
           this.shotSpent(s, p);
         }
       }
@@ -2737,8 +3310,9 @@ export class Game {
         if (s.hitRefs?.has(e)) continue;
         if (near(s, e.x, e.y, e.r + s.r)) {
           if (s.kind === "lava") { this.lavaBurst(s); break; }
-          this.hitEnemy(e, s.dmg, false, s.kind === "missile" ? "missile" : "pulse");
-          this.burst(s.x, s.y, s.kind === "missile" ? new THREE.Color(2, 1.2, 0.4) : new THREE.Color(0.5, 1.5, 2), s.kind === "missile" ? 8 : 3, 250);
+          this.hitEnemy(e, s.dmg, false, s.wk ?? (s.kind === "missile" ? "missile" : "pulse"));
+          if (s.kind === "super") this.superHit(s);
+          else this.burst(s.x, s.y, s.kind === "missile" ? new THREE.Color(2, 1.2, 0.4) : new THREE.Color(0.5, 1.5, 2), s.kind === "missile" ? 8 : 3, 250);
           this.shotSpent(s, e);
           if (s.life <= 0) break;
         }
@@ -2780,6 +3354,13 @@ export class Game {
     };
     draw(this.shotMesh, this.shots, 2.6);
     draw(this.eshotMesh, this.eshots, 1);
+  }
+
+  /** A super shot lands: a flash and a ring of sparks where it hit (all its damage went into that one target). */
+  private superHit(s: Shot) {
+    this.burst(s.x, s.y, new THREE.Color(1.6, 2, 2.6), 18, 380);
+    this.flash = Math.max(this.flash, 0.08);
+    sfx("boomSmall", s.x / HALF_W, 0.5, 1.5);
   }
 
   /** A shot hit something: a missile with blast bursts; a piercing shot carries on (once per enemy). */

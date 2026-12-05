@@ -19,7 +19,7 @@ import { Input } from "./util";
 import { TouchControls } from "./touch";
 import { enterFullscreen, fullscreenSupported, setupFullscreen } from "./fullscreen";
 import { GALLERY, GALLERY_LEVEL, GALLERY_NOTE, type GalleryEntry } from "./gallery";
-import { BOSS_PROTOS, LAB, PROTOS } from "./lab";
+import { BOSS_PROTOS, LAB, PROTOS, weaponName } from "./lab";
 import type { DemoKind } from "./game";
 
 // --- Renderer: a fixed 16:9 frame, letterboxed, looking straight down at the play field ---
@@ -207,7 +207,7 @@ function renderMenu() {
   });
   // Extras: the hangar (loadout) and the gallery of enemies and the ship.
   const g = document.createElement("div"); g.className = "group"; g.textContent = "EXTRAS"; listEl.appendChild(g);
-  ["HANGAR: SHIP SET-UP", "GALLERY: ENEMIES & SHIP", "RADIO: MUSIC PLAYER", "CONCEPT LAB: 120 NEW IDEAS"].forEach((name, k) => {
+  ["HANGAR: SHIP SET-UP", "GALLERY: ENEMIES & SHIP", "RADIO: MUSIC PLAYER", "CONCEPT LAB: 128 NEW IDEAS"].forEach((name, k) => {
     const idx = LEVELS.length + k;
     const d = document.createElement("div");
     d.className = "item" + (menuIndex === idx ? " sel" : "");
@@ -407,14 +407,32 @@ function hangarKeys() {
   if (input.hit("Enter", "NumpadEnter", "Space")) { if (p.pick()) sfx("menuMove"); else sfx("hurt", 0, 0.3); }
 }
 
-// --- Concept lab: the 120 concept prototypes, shown like the gallery ---
+// --- Concept lab: the 128 concept prototypes, shown like the gallery ---
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
 const LAB_LIST: GalleryEntry[] = LAB.map((l) => ({
   kind: l.id as DemoKind, name: (l.boss ? "Boss: " : "") + l.name, color: hex(l.boss ? BOSS_PROTOS[l.num]?.color ?? 0xffffff : PROTOS[l.num]?.color ?? 0xffffff),
-  stats: [["Family", l.family], ...(l.header ? [["Theme / threat", l.header] as [string, string]] : []), ["Concept", "#" + l.num + (l.boss ? " of 20 bosses" : " of 100 enemies")]],
+  stats: [["Family", l.family], ...(l.header ? [["Theme / threat", l.header] as [string, string]] : []), ["Concept", "#" + l.num + (l.boss ? " of 23 bosses" : " of 105 enemies")],
+    ...(l.boss ? [] : [["Primary", weaponName(PROTOS[l.num]?.fire)], ["Secondary", weaponName(PROTOS[l.num]?.fire2)]] as [string, string][])],
   abilities: l.lines.map(([k, v]) => k.toUpperCase() + ": " + v),
 }));
-const LAB_NOTE = "PROTOTYPE, built from shared building blocks to try the idea: looks, moves and attacks follow the concept; some twists are simplified. Fly the ship (arrows / WASD, J fires) to test it - it can't be destroyed here.";
+const LAB_NOTE = "PROTOTYPE, built from shared building blocks to try the idea: looks, moves and attacks follow the concept; some twists are simplified. Fly the ship (arrows / WASD, J fires) to test it - it can't be destroyed here. Every enemy fires both its weapons.";
+/** The lab's wave test (V): off, waves of this concept, or (enemies) waves mixed from its family. */
+let labWaveMode = 0;
+function applyLabWaves() {
+  if (!game || !labMode) return;
+  const l = LAB[galleryIndex];
+  if (labWaveMode === 0) { game.setLabWaves(null); return; }
+  const pool = labWaveMode === 2 && !l.boss ? [l.id, ...LAB.filter((o) => !o.boss && o.family === l.family && o.id !== l.id).map((o) => o.id)] : [l.id];
+  game.setLabWaves(pool, labWaveMode === 2);
+}
+let shownWave = "";
+function updateLabWaveLine() {
+  const g = game, el = $("gwave");
+  const txt = !labMode || !g ? "" : !g.labWaves
+    ? "WAVES: OFF - press V (or tap) to play this enemy in waves"
+    : `WAVES: ${labWaveMode === 2 ? "FAMILY MIX" : "THIS CONCEPT"} - WAVE ${g.labWave} - SHOT DOWN ${g.labKills} - HITS TAKEN ${g.labHits}`;
+  if (txt !== shownWave) { shownWave = txt; el.textContent = txt; el.style.display = txt ? "block" : "none"; }
+}
 let labMode = false;
 const gList = () => (labMode ? LAB_LIST : GALLERY);
 
@@ -477,6 +495,8 @@ function showEntry(i: number) {
   $("gcount").textContent = `${galleryIndex + 1} / ${list.length}`;
   $("gstats").innerHTML = e.stats.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
   $("gabil").innerHTML = e.abilities.map((a) => `<li>${a}</li>`).join("");
+  if (labMode) { if (e.kind.startsWith("cb") && labWaveMode === 2) labWaveMode = 1; applyLabWaves(); }
+  updateLabWaveLine();
   $("gnote").textContent = labMode ? LAB_NOTE : ["ship", "weapons", "fortress", "dreadnought", "warden"].includes(e.kind) ? "" : GALLERY_NOTE;
 }
 
@@ -494,7 +514,7 @@ function updateHud() {
   const sec = game.secondary;
   const cd = game.secCool > 0 ? game.secCool.toFixed(1) + "s" : "READY";
   const adds = game.addons.map((a) => ADDONS[a].name).join(" + ");
-  $("weapons").textContent = `${game.primaries.map((p) => WEAPONS[p].name).join(" + ")} LV ${game.weapon}   |   ` + (sec ? `${WEAPONS[sec].name} ${cd}` : "NO SECONDARY") + (adds ? `   |   ${adds}` : "");
+  $("weapons").textContent = `${game.primaries.map((p) => WEAPONS[p].name).join(" + ")} LV ${game.weapon}   |   ` + (sec ? `${WEAPONS[sec].name} ${cd}` : "NO SECONDARY") + (adds ? `   |   ${adds}` : "") + (game.charge > 0 ? (game.charge01 >= 1 ? "   |   SUPER SHOT READY - LET GO" : `   |   CHARGING ${Math.round(game.charge01 * 100)}%`) : "");
   $("cdbar").style.visibility = sec ? "visible" : "hidden";
   if (sec) {
     ($("cdfill") as HTMLElement).style.width = `${Math.max(0, 1 - game.secCool / game.cooldown(sec)) * 100}%`;
@@ -521,7 +541,7 @@ function updateHud() {
     ? (game.tunnel ? `TUNNEL RUN   ${Math.round(game.tunnel.progress * 100)}%` : game.level.name.replace(/^\d+\s+/, "").toUpperCase())
     : game.tunnel
     ? `TUNNEL RUN   ${Math.round(game.tunnel.speed * 0.036)} km/h   ${Math.round(game.tunnel.progress * 100)}%   (LEFT / RIGHT steer)`
-    : `${game.level.name.replace(/^\d+\s+/, "").toUpperCase()}   ${["EASY", "NORMAL", "HARD"][skill]}   (auto-fire, SPACE secondary, SHIFT precise, P shop, F full screen, ESC menu, M music, H hit boxes)`;
+    : `${game.level.name.replace(/^\d+\s+/, "").toUpperCase()}   ${["EASY", "NORMAL", "HARD"][skill]}   (auto-fire, hold J: super shot, SPACE secondary, SHIFT precise, P shop, F full screen, ESC menu, M music, H hit boxes)`;
   const msg = game.messageT > 0 ? game.message : "";
   if (msg !== shownMsg) { shownMsg = msg; $("msg").textContent = msg; }
   ($("msg") as HTMLElement).style.opacity = game.messageT > 0 ? "1" : "0";
@@ -559,9 +579,11 @@ function tick(dt: number) {
     if (input.hit("KeyE", "PageDown", "Tab", "GalNext")) { sfx("menuMove"); showEntry(galleryIndex + 1); }
     if (input.hit("KeyQ", "PageUp", "GalPrev")) { sfx("menuMove"); showEntry(galleryIndex - 1); }
     if (input.hit("KeyH")) game.showHits = !game.showHits;
+    if (labMode && input.hit("KeyV", "LabWaves")) { labWaveMode = (labWaveMode + 1) % (LAB[galleryIndex].boss ? 2 : 3); sfx("menuSelect"); applyLabWaves(); }
     game.update(dt, input);
     world?.update(dt, 120);
     updateGalleryMsg();
+    updateLabWaveLine();
   } else if (inRadio) {
     if (input.hit("Escape", "Backspace")) { sfx("menuMove"); openMenu(); return; }
     hangarKeys();
@@ -612,7 +634,7 @@ function tick(dt: number) {
   const galleryFly = inGallery && !["ship", "weapons"].includes(gList()[galleryIndex].kind);
   const playing = !!game && !inMenu && (!inGallery || galleryFly) && !inHangar && !paused && !game.done && !game.over;
   const sec = game?.secondary ?? null;
-  touch.update(!playing ? "hidden" : game!.tunnel ? "tunnel" : "play", sec ? WEAPONS[sec].name.replace(" CANNON", "") : null, sec && game ? 1 - game.secCool / game.cooldown(sec) : 0);
+  touch.update(!playing ? "hidden" : game!.tunnel ? "tunnel" : "play", sec ? WEAPONS[sec].name.replace(" CANNON", "") : null, sec && game ? 1 - game.secCool / game.cooldown(sec) : 0, game?.charge01 ?? 0);
   render();
 }
 
@@ -752,6 +774,7 @@ initStore().catch(() => {}).then(() => {
   get game() { return game; }, get inMenu() { return inMenu; }, startLevel: (i: number) => { menuIndex = i; startLevel(); }, simulate,
   gallery: (i: number) => { galleryIndex = i; openGallery(); },
   lab: (i: number) => { openGallery(true); showEntry(i); },
+  labWaves: (mode: number) => { labWaveMode = mode; applyLabWaves(); },
   hangar: () => { menuIndex = LEVELS.length; startLevel(); },
   touch,
   get loadout() { return loadout; },

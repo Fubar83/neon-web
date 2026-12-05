@@ -1,4 +1,4 @@
-# NEON — 100 new enemy concepts
+# NEON — 105 new enemy concepts
 
 Concepts only: nothing here is in the game yet. Every enemy is drawn the NEON way (glowing wire lines built in
 code, no images), fits the existing systems (flight patterns, enemy levels 1-5, damage types and resistances,
@@ -754,3 +754,40 @@ families and feel new.
 - Attacks: a fire breath cone that sweeps for 2 s; leaves burning ground.
 - Beat it: get behind the cone; shoot during its perch.
 - Takes: immune to lava; weak to shockwave.
+
+## K. Arcade echoes — classic arcade-shooter tricks, redone in neon
+
+**101. Gift Prism** · any · ★
+- Looks: a spinning diamond in a ring, flashing through every colour.
+- Moves: streaks across the screen from one side to the other in about five seconds, then it's gone.
+- Attacks: none — it is a delivery.
+- Beat it: shoot it before it leaves: it drops an upgrade orb (the next bonus upgrade). Fly into the orb.
+- Takes: normal.
+
+**102. Neon Choir** · Synthwave · ★★
+- Looks: twelve small glowing notes in two neat rows.
+- Moves: fly in to a grid near the top and sway together; one at a time a note breaks off, swoops down at you in an arc, fires, and comes back in from the top to its place.
+- Attacks: one aimed shot from each diving note.
+- Beat it: pick off the divers; kill all twelve (none rammed, none escaped) for a FULL CHORUS bonus and an upgrade orb.
+- Takes: normal.
+
+**103. Siphon** · Space · ★★★
+- Looks: an upside-down funnel with a beam emitter underneath.
+- Moves: hovers over you, stops, and lowers a tractor beam; then it flees upward.
+- Attacks: the beam — stay in it for a moment and it steals your wingman (or a weapon level) and carries it away under it.
+- Beat it: dodge the beam; if it got something, shoot it down before it leaves the screen to get it back.
+- Takes: weak to chain lightning.
+
+**104. Spark Hatchery** · Circuit · ★★
+- Looks: a hexagonal gate with a six-bladed iris.
+- Moves: drops to a spot near the top and holds there, sinking slowly.
+- Attacks: every few seconds the iris opens and a line of four sparklings streams out and weaves down at you.
+- Beat it: shoot it while the iris is open (double damage); closed, it shrugs off most of the damage.
+- Takes: as above.
+
+**105. Spite Swarm** · any · ★★
+- Looks: small angry triangles in single file.
+- Moves: a long line snaking across the screen in an S.
+- Attacks: none while alive — each one fires a shot at you when it dies (three if you killed it up close).
+- Beat it: kill them from a distance, or from the side of their line.
+- Takes: weak to everything (one hit each).
