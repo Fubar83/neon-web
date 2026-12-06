@@ -225,7 +225,15 @@ export interface BossProto { color: number; w: number; h: number; outline: strin
   /** A rule of its own: walls that grow back, a bloom that opens and closes, a timer before it escapes. */
   twist?: "regrow" | "bloom" | "escape";
   /** Its signature attack, used by every section (only this boss has it). */
-  sig?: string }
+  sig?: string;
+  /** It surrounds you: a ring round the middle of the screen that turns, you penned in the middle. */
+  surround?: boolean;
+  /** The areas it leaves on the screen (see ZONES in game.ts). */
+  zones?: ZoneKind[] }
+/** Areas that hurt or hinder you while you're in them: green poison (damage over time, which lingers after
+ *  you leave), red fire (burns fast, short-lived), blue frost (slows you), purple void (pulls you in) and
+ *  yellow static (your guns jam). */
+export type ZoneKind = "poison" | "fire" | "frost" | "void" | "static";
 const S = (name: string, at: [number, number][], r: number, hp: number, color: number, shape: string, attacks: string[]): BossProtoSection => ({ name, at, r, hp, color, shape, attacks });
 /** Numbered as in docs/concepts-bosses.md; outlines in units of 100 px. */
 export const BOSS_PROTOS: Record<number, BossProto> = {
@@ -280,6 +288,15 @@ export const BOSS_PROTOS: Record<number, BossProto> = {
 /** The signature attacks (see Game.fireAttack): the thing that makes each fight its own. */
 const SIGS: Record<number, string> = {1: "coil", 2: "crossfire", 3: "timestop", 4: "breath", 5: "mirror", 6: "orbit", 7: "web", 8: "firefall", 9: "glitch", 10: "lightning", 11: "sandwave", 12: "coral", 13: "puppets", 14: "torpedo", 15: "rainbow", 16: "eruption", 17: "deal", 18: "tilt", 19: "rewind", 20: "beat", 21: "bulwark", 22: "petals", 23: "coins"};
 for (const k in SIGS) if (BOSS_PROTOS[+k]) BOSS_PROTOS[+k].sig = SIGS[k];
+/** Bosses that surround you (they turn, so their parts come round over you to be shot). */
+for (const k of [1, 3, 6]) if (BOSS_PROTOS[k]) BOSS_PROTOS[k].surround = true;
+/** The areas each boss leaves behind - more of them the longer the fight goes on. */
+const ZONES_OF: Record<number, ZoneKind[]> = {
+  1: ["poison"], 2: ["static"], 3: ["frost"], 4: ["poison", "fire", "frost"], 5: ["frost"], 6: ["void"], 7: ["poison"], 8: ["fire"], 9: ["static"], 10: ["static"],
+  11: ["frost"], 12: ["poison"], 13: ["void"], 14: ["fire"], 15: ["static"], 16: ["fire"], 17: ["poison", "fire", "frost", "void", "static"], 18: ["void"], 19: ["static"],
+  20: ["frost"], 21: ["fire"], 22: ["poison"], 23: ["fire"],
+};
+for (const k in ZONES_OF) if (BOSS_PROTOS[+k]) BOSS_PROTOS[+k].zones = ZONES_OF[k];
 
 // --- The texts, read from the concept documents ---
 export interface LabEntry { id: string; boss: boolean; num: number; name: string; family: string; header: string; lines: [string, string][] }

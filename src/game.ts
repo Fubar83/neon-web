@@ -14,7 +14,7 @@ import type { Theme } from "./world";
 import type { MusicStyle } from "./music";
 import { TunnelRun } from "./tunnel";
 import { RESIST, BOSS_RESIST, DAMAGE_NAME, type Resist } from "./resist";
-import { BOSS_PROTOS, LAB, PROTOS, SPARKLING, shapeLines, type Proto } from "./lab";
+import { BOSS_PROTOS, LAB, PROTOS, SPARKLING, shapeLines, type Proto, type ZoneKind } from "./lab";
 import { DEFAULT_LOADOUT, DUAL_FACTOR, HULLS, type AddonKind, type HullKind, type Loadout } from "./loadout";
 
 export const HALF_W = 800, HALF_H = 450;
@@ -35,12 +35,12 @@ export interface LevelDef {
   speed: number; finish: number;
   /** Starting difficulty; it rises by 0.11 every minute's worth of distance. */
   startDifficulty: number;
-  /** New enemy kinds per minute: tiers[0] from the start, tiers[1] from the first minute, ... */
-  tiers: EnemyKind[][];
+  /** New enemy kinds per minute: tiers[0] from the start, tiers[1] from the first minute, ... ("p12": concept enemy 12) */
+  tiers: WaveKind[][];
   /** Mandatory tunnels: where (m), how long (tube units, 100 = 1 m), how simple (0..1). */
   tunnels: { at: number; length: number; simplicity: number }[];
   /** Mini-bosses: where (m) and which (their parts must be destroyed in order). */
-  bosses: { at: number; kind: BossKind }[];
+  bosses: { at: number; kind: BossKind; phase?: number }[];
   gentle?: { waves: number; fire: number; shotSpeed: number; damage: number; endless: boolean };
   /** This level's flight patterns per enemy kind, and its drone formation. */
   moves?: Partial<Record<EnemyKind, Move>>;
@@ -49,6 +49,8 @@ export interface LevelDef {
   harm?: number;
 }
 
+/** What a wave can be: one of the original enemies, or a concept enemy from the lab ("p12"). */
+export type WaveKind = EnemyKind | `p${number}`;
 export type BossKind = "fortress" | "dreadnought" | "warden" | "turtle" | "kraken" | "mothership" | "hive" | `cb${number}`;
 
 /** Boss attacks: one at a time, each with a warning first. */
@@ -120,11 +122,24 @@ interface BossDef { name: string; color: number; w: number; h: number; outline: 
   /** Concept-lab bosses: how it moves (anchored, edges, drift, dart, blink, pass) and its minions. */
   move?: string; minion?: EnemyKind;
   /** A rule of its own (concept bosses): walls that grow back, a bloom that opens and closes, an escape timer. */
-  twist?: "regrow" | "bloom" | "escape" }
+  twist?: "regrow" | "bloom" | "escape";
+  /** Concept bosses: a ring round you that turns (you're kept in the middle); the areas it leaves. */
+  surround?: boolean; zones?: ZoneKind[] }
+/** Areas on the screen (see ZoneKind): colour, how long one lasts, its size, and what it says the first time. */
+const ZONES: Record<ZoneKind, { color: number; life: number; r: number; name: string }> = {
+  poison: { color: 0x44ff55, life: 24, r: 115, name: "POISON - IT KEEPS HURTING AFTER YOU LEAVE" },
+  fire: { color: 0xff5522, life: 8, r: 95, name: "FIRE - IT BURNS FAST, GET OUT" },
+  frost: { color: 0x55bbff, life: 20, r: 135, name: "FROST - IT SLOWS YOU DOWN" },
+  void: { color: 0xbb55ff, life: 14, r: 125, name: "VOID - IT PULLS YOU IN" },
+  static: { color: 0xffee44, life: 16, r: 115, name: "STATIC - YOUR GUNS JAM IN IT" },
+};
+interface Zone { kind: ZoneKind; x: number; y: number; r: number; age: number; life: number; obj: THREE.Group; fill: THREE.Mesh; ring: LineMaterial }
+/** Surrounding bosses: the ring's radius, and how far from the middle you can fly. */
+const RING_R = 340, PEN_R = 235;
 /** Card suits (the Dealer): spades, hearts, diamonds, clubs. */
 const SUIT_COLOR = [new THREE.Color(0.6, 1.4, 2.6), new THREE.Color(2.6, 0.5, 0.8), new THREE.Color(2.6, 2.2, 0.4), new THREE.Color(0.5, 2.4, 0.7)];
 const vv = (pts: number[][]) => pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
-const BOSS_DEFS: Record<BossKind, BossDef> = {
+export const BOSS_DEFS: Record<BossKind, BossDef> = {
   fortress: {
     name: "FORTRESS", color: 0x8899ff, w: 290, h: 230, tip: "ARMOUR TURNS ROUND EACH PART - SHOOT THROUGH THE GAP",
     outline: () => [polygon(6, 300, 0), polygon(6, 215, 0), vv([[-300, 0], [-215, 0]]), vv([[215, 0], [300, 0]])],
@@ -233,13 +248,19 @@ const BOSS_DEFS: Record<BossKind, BossDef> = {
   },
 };
 
+/** A surrounding boss: every part on one ring, in order, spread evenly. */
+function ringAt(all: { at: [number, number][] }[], s: { at: [number, number][] }): [number, number][] {
+  const n = all.reduce((a, q) => a + q.at.length, 0);
+  let i = 0; for (const q of all) { if (q === s) break; i += q.at.length; }
+  return s.at.map((_, k) => { const a = Math.PI / 2 - ((i + k) / n) * Math.PI * 2; return [Math.cos(a) * RING_R, Math.sin(a) * RING_R] as [number, number]; });
+}
 // The concept-lab bosses (lab.ts) join as "cb1" to "cb20".
 for (const [num, bp] of Object.entries(BOSS_PROTOS)) {
   const name = (LAB.find((e) => e.boss && e.num === +num)?.name ?? "BOSS " + num).toUpperCase();
   BOSS_DEFS[`cb${+num}`] = { name, color: bp.color, w: bp.w, h: bp.h, tip: bp.tip, move: bp.move, minion: bp.minion,
-    outline: () => shapeLines(bp.outline, 100),
-    sections: bp.sections.map((s) => ({ name: s.name, at: s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r),
-      attacks: (bp.sig ? [s.attacks[0], bp.sig, ...s.attacks.slice(1)] : s.attacks) as AttackKind[] })), twist: bp.twist };
+    outline: () => shapeLines(bp.surround ? "c3.3 c3.75" : bp.outline, 100),
+    sections: bp.sections.map((s) => ({ name: s.name, at: bp.surround ? ringAt(bp.sections, s) : s.at, r: s.r, hp: s.hp, color: s.color, shape: (r: number) => shapeLines(s.shape, r),
+      attacks: (bp.sig ? [s.attacks[0], bp.sig, ...s.attacks.slice(1)] : s.attacks).filter((a) => !bp.surround || a !== "charge") as AttackKind[] })), twist: bp.twist, surround: bp.surround, zones: bp.zones };
   (BOSS_RESIST as Record<string, Resist>)[`cb${+num}`] = {};
 }
 
@@ -271,6 +292,42 @@ const WEAPON_DEMO: DemoStep[] = ([
 /** Three mini-bosses between the tunnels: two of one kind, one of the other. */
 const BOSSES = (a: BossKind, b: BossKind, c: BossKind) => [{ at: 4600, kind: a }, { at: 8200, kind: b }, { at: 14800, kind: c }];
 const TUNNELS = (simple: number[]) => [2800, 6400, 10000, 13600].map((at, i) => ({ at, length: 120000, simplicity: simple[i] }));
+
+/** The boss worlds: one per concept boss, in its theme, with its kind of enemies (concept enemies of that
+ *  world plus the boss's own minions). The boss comes halfway in its first phase, and at the end in its
+ *  second: bigger, tougher and angrier, with more areas. */
+const BOSS_WORLDS: [number, string, Theme, MusicStyle, WaveKind[][]][] = [
+  [1, "Leviathan Serpent", "Ocean", "Deep", [["drone", "p9"], ["p6"], ["jelly", "p67"], ["p58"], ["p26"], ["p51"]]],
+  [2, "Gemini Twins", "Synthwave", "Synthwave", [["drone", "p102"], ["p63"], ["p34"], ["p83", "fighter"], ["p25"], ["p90"]]],
+  [3, "Clockwork Titan", "Clockwork", "House", [["drone", "p61"], ["p22"], ["p71"], ["cog", "p81"], ["p56"], ["p48"]]],
+  [4, "Hydra", "Ocean", "Wobble", [["drone", "p4"], ["p33"], ["jelly", "p26"], ["p42"], ["p51"], ["p58", "p40"]]],
+  [5, "Mirror Queen", "Crystal", "Crystal", [["prism", "p7"], ["p25"], ["p36"], ["p55"], ["p96"], ["p23"]]],
+  [6, "Event Horizon", "Space", "Space", [["rock", "p65"], ["p16"], ["p39"], ["p53"], ["p46"], ["p76"]]],
+  [7, "Siege Spider", "Clockwork", "Techno", [["drone", "p94"], ["p14"], ["p48"], ["p8", "fighter"], ["p56"], ["p81"]]],
+  [8, "Neon Phoenix", "Desert", "Rave", [["comet", "p5"], ["p3"], ["p59"], ["p100"], ["p68"], ["p37"]]],
+  [9, "Virus Core", "Circuit", "Chiptune", [["splitter", "p62"], ["p15"], ["p52"], ["p72"], ["p87"], ["p104"]]],
+  [10, "Storm Titan", "Storm", "Breakbeat", [["zapper", "p69"], ["p57"], ["p31"], ["p79"], ["p35"], ["p92"]]],
+  [11, "Sand Colossus", "Desert", "Garage", [["drone", "p24"], ["p13"], ["fighter", "p30"], ["p37"], ["p3"], ["p59"]]],
+  [12, "Reef Mother", "Ocean", "FutureBass", [["jelly", "p9"], ["p6"], ["p67"], ["p26"], ["p58"], ["p42"]]],
+  [13, "Hive Mind", "Reactor", "Electro", [["blinker", "p80"], ["p73"], ["p38"], ["p49"], ["p86"], ["p99"]]],
+  [14, "Carrier Armada", "City", "Eurodance", [["fighter", "p12"], ["p45"], ["p66"], ["p29"], ["p93"], ["p43"]]],
+  [15, "Prism Lord", "Crystal", "Trance", [["prism", "p64"], ["p30"], ["p36"], ["p19"], ["p55"], ["p23"]]],
+  [16, "Magma Golem", "Reactor", "Wobble", [["splitter", "p99"], ["p27"], ["p70"], ["p78"], ["p20"], ["p44"]]],
+  [17, "The Dealer", "City", "House", [["drone", "p88"], ["p54"], ["p3"], ["p84"], ["p91"], ["p10"]]],
+  [18, "Pinball Wizard", "Synthwave", "Eurodance", [["drone", "p95"], ["p82"], ["p83"], ["p63"], ["p44"], ["p90"]]],
+  [19, "Glitch Entity", "Circuit", "Techno", [["drone", "p87"], ["p74"], ["p43"], ["p98"], ["p40"], ["p14"]]],
+  [20, "The Conductor", "Reactor", "Trance", [["drone", "p85"], ["p82"], ["p73"], ["p84"], ["p86"], ["p20"]]],
+  [21, "Bastion Core", "Circuit", "Electro", [["drone", "p52"], ["p72"], ["p75"], ["p104"], ["p62"], ["p21"]]],
+  [22, "Bloom Eye", "Synthwave", "FutureBass", [["jelly", "p102"], ["p34"], ["p25"], ["p63"], ["p82"], ["p89"]]],
+  [23, "Jackpot Runner", "Storm", "Rave", [["drone", "p50"], ["p79"], ["p45"], ["p57"], ["p91"], ["p69"]]],
+];
+const bossWorld = ([k, name, theme, music, tiers]: (typeof BOSS_WORLDS)[number]): LevelDef => {
+  const f = (k - 1) / 22;
+  return { id: `bw${String(k).padStart(2, "0")}`, name: `${k}  ${name}`, group: "BOSS WORLDS", theme, music, seed: 2000 + k * 37, speed: 22 + Math.round(4 * f), finish: 16000,
+    startDifficulty: Math.round((0.05 + 0.4 * f) * 100) / 100, tiers,
+    tunnels: TUNNELS([0.7, 0.55, 0.4, 0.25].map((s) => Math.max(0.05, s - 0.2 * f))),
+    bosses: [{ at: 8200, kind: `cb${k}` as BossKind, phase: 1 }, { at: 14800, kind: `cb${k}` as BossKind, phase: 2 }] };
+};
 
 export const LEVELS: LevelDef[] = [
   { id: "kids", name: "Sunny Synth", group: "FOR KIDS", theme: "Synthwave", music: "Bounce", seed: 4242, speed: 18, finish: 10000, startDifficulty: 0,
@@ -341,6 +398,7 @@ export function dailyLevel(date = new Date()): LevelDef & { stars: number } {
     tiers, tunnels: TUNNELS(simple), bosses, moves, formation: r.pick(["column", "v", "wall", "pincer"] as Formation[]), stars,
   };
 }
+LEVELS.push(...BOSS_WORLDS.map(bossWorld));
 LEVELS.push(dailyLevel());
 
 /** Easy, Normal and Hard play the same level - the same enemy waves in the same order, the same tunnels and
@@ -349,8 +407,9 @@ LEVELS.push(dailyLevel());
  *  rest, longer each step up. Harder settings also have tougher enemies (spawn), longer boss fights
  *  (spawnBoss), somewhat longer tunnels with harder obstacles (TunnelRun) and more damage taken (hurt). */
 const SKILL_MINUTES = [5, 6, 6.5], SKILL_TUNNEL = [0.9, 1, 1.2];
-/** Enemy health per setting, and Hard's enemies one level up. */
-const SKILL_ENEMY_HP = [0.8, 1, 1.3];
+/** Enemy health per setting, and Hard's enemies one level up. Hard eases in: its extra health builds up over
+ *  the first 4 minutes and the extra level comes after 2, so the starting guns can keep up at first. */
+const SKILL_ENEMY_HP = [0.8, 1, 1.3], HARD_RAMP_MIN = 4, HARD_LEVEL_AFTER = 2;
 /** Seconds a tunnel of `len` tube units takes (its speed builds up from 4,200 to 9,500 a second). */
 function tunnelSeconds(len: number) { let s = 0, t = 0; while (s < len) { s += Math.min(9500, 4200 + t * 260) * 0.1; t += 0.1; } return t; }
 export function forSkill(l: LevelDef, skill: number): LevelDef {
@@ -446,7 +505,13 @@ interface Boss { kind: BossKind; name: string; x: number; y: number; sx: number;
   /** Rage: 0 at first, +1 every 45 s from 90 s into the fight (up to 4): harder hits, quicker attacks. */
   rage: number;
   /** Smooth motion: velocity (a spring follows the target) and how far it banks. */
-  vx: number; vy: number; bank: number }
+  vx: number; vy: number; bank: number;
+  /** Concept bosses: time to the next pressure shot (they keep firing between attacks). */
+  press: number;
+  /** Its phase (2: the return - bigger, tougher, more aggressive); time to its next area; areas it has announced. */
+  phase: number; zoneT: number; zoneSeen: Set<ZoneKind>;
+  /** Escape twist: seconds into the fight it leaves. */
+  escapeAt: number }
 interface Spark { pos: THREE.Vector3; vel: THREE.Vector3; life: number; max: number; color: THREE.Color }
 interface Ring { obj: LineSegments2; mat: LineMaterial; life: number; max: number; scale: number }
 
@@ -506,8 +571,9 @@ const AIM_CONE = (10 * Math.PI) / 180;
 /** Boss flights handled by Game.bossFlight; the snappy ones follow their target on a stiffer spring. */
 const BOSS_FLIGHTS = new Set(["circuit", "scissor", "pendulum", "lunge", "mirror", "orbit", "dive", "drop", "gust", "sink", "advance", "zigzag", "quake", "hop", "bounce", "beat"]);
 const SNAPPY_FLIGHTS = new Set(["scissor", "lunge", "dive", "drop", "gust", "zigzag", "hop", "bounce", "beat", "quake"]);
-/** The Jackpot Runner escapes this long into its fight. */
-const ESCAPE_AFTER = 45;
+/** The Jackpot Runner escapes this long into its fight (in the lab). In a level it gets as long as its
+ *  health would take your guns, about 3.5 times over (not every shot hits, you dodge), within 45-150 s. */
+const ESCAPE_AFTER = 45, ESCAPE_SLACK = 3.5, ESCAPE_MAX = 150;
 const CHARGE_MIN = 0.3, CHARGE_FULL = 1.5, SUPER_BONUS = 1.5;
 /** Coins last this long (blinking for the last 3 s) unless they drift off the bottom first. */
 const COIN_LIFE = 16;
@@ -583,6 +649,10 @@ export class Game {
   /** Concept lab: the prototype being spawned, group ids, effects on the ship (slowed, aim jammed), the
    *  speed-up from a drummer, revivals waiting, the last kind destroyed, whether the ship is firing. */
   private revT = 0;
+  /** Areas on screen; poison still working on you; static jamming your guns; damage over time not yet dealt. */
+  private zones: Zone[] = []; private poisonT = 0; staticT = 0; private dotAcc = 0;
+  /** The concept lab: which phase its bosses come in (2: bigger, tougher, angrier). */
+  labPhase = 1;
   private protoSpec: Proto | null = null; private protoGid = 0; slowT = 0; private jamT = 0; private buffT = 0;
   private revives: { base: Proto; x: number; y: number; at: number; gid: number; i: number; n: number }[] = [];
   /** Upgrade orbs (dropped by a Gift Prism, a full chorus, a jackpot): fly into one to take it. */
@@ -724,7 +794,7 @@ export class Game {
   get minute() { return Math.floor(this.dist / (this.level.speed * 60)); }
   get difficulty() {
     let d = this.level.startDifficulty + 0.11 * (this.dist / (this.level.speed * 60));
-    if (this.skill === 0) d *= 0.6; else if (this.skill === 2) d += 0.3;
+    if (this.skill === 0) d *= 0.6; else if (this.skill === 2) d += 0.3 * clamp(this.minutesIn / HARD_RAMP_MIN, 0, 1);  // (eases in over the first minutes)
     return Math.min(1.6, d);
   }
   /** The first minutes are gentler, so you can get going: 1 at the start, down to 0 after 3 minutes
@@ -876,7 +946,7 @@ export class Game {
     this.chargeOrb.scale.setScalar((5 + 13 * k01) * (k01 >= 1 ? pulse : 1));
     this.chargeRing.scale.setScalar(70 - 44 * k01);
     this.chargeRing.rotation.z = this.runTime * 4;
-    const firing = (this.demo ? input.fire() : auto) && !held;
+    const firing = (this.demo ? input.fire() : auto) && !held && this.staticT <= 0;
     this.playerFiring = firing || held;
     if (firing) for (const p of this.primaries) this.fireGun(dt, p);
     // Secondary: its own key, then a cooldown.
@@ -1198,8 +1268,9 @@ export class Game {
     if (this.lives <= 0) { this.over = true; this.endRng = new Rng(this.level.seed + this.waveIndex); this.say("RUN OVER", 2); }
   }
 
-  hurt(dmg: number) {
-    if (this.dead > 0 || this.invuln > 0 || this.over) return;
+  hurt(dmg: number, dot = false) {
+    if (this.dead > 0 || (!dot && this.invuln > 0) || this.over) return;
+    if (dot) return this.dotHurt(dmg);
     if (this.shieldHits > 0) { this.shieldHits--; this.invuln = 0.3; sfx("shield", this.sx / HALF_W); this.burst(this.sx, this.sy, new THREE.Color(0.4, 1.2, 2), 10, 260); return; }
     if (this.demo) { if (this.labWaves) this.labHits++; this.invuln = 0.4; sfx("hurt", this.sx / HALF_W, 0.5); this.burst(this.sx, this.sy, new THREE.Color(0.5, 0.9, 1.4), 12, 300); return; }  // the gallery ship can't die
     const scale = (this.skill === 0 ? 0.6 : this.skill === 2 ? 1.3 : 1) * (this.level.gentle?.damage ?? 1) * (this.level.harm ?? 1) * (1 - 0.35 * this.ease);
@@ -1230,7 +1301,7 @@ export class Game {
     const tiers = this.level.tiers, step = Math.floor(this.waveNo / WAVES_PER_STEP), sd = this.level.startDifficulty + 0.11 * (this.waveNo / WAVES_PER_STEP);
     this.waveNo++;
     const unlocked = Math.min(step, tiers.length - 1);
-    const pool: EnemyKind[] = [];
+    const pool: WaveKind[] = [];
     for (let i = 0; i <= unlocked; i++) for (const k of tiers[i]) for (let w = 0; w < (i === unlocked ? 3 : 2); w++) pool.push(k);
     const groups = sd > 0.7 && r.chance(Math.min(0.6, (sd - 0.7) * 1.2)) ? 2 : 1;  // later: two groups at once
     for (let gI = 0; gI < groups; gI++) {
@@ -1241,12 +1312,12 @@ export class Game {
     }
   }
 
-  private spawnGroup(kind: EnemyKind, r: Rng, d: number) {
+  private spawnGroup(kind: WaveKind, r: Rng, d: number) {
     this.spawnGroupInner(kind, r, d);
     this.currentGroup = -1;
   }
 
-  private spawnGroupInner(kind: EnemyKind, r: Rng, d: number) {
+  private spawnGroupInner(kind: WaveKind, r: Rng, d: number) {
     const top = HALF_H + 80;
     const lane = r.range(-HALF_W + 220, HALF_W - 220);
     const extra = d > 0.9 ? 1 : 0;  // bigger groups later
@@ -1254,6 +1325,7 @@ export class Game {
     this.waveIndex++;
     this.currentGroup = this.waveIndex;
     this.groups.set(this.currentGroup, { alive: 0, value: 0, spoiled: false });
+    if (kind.startsWith("p")) { const sp = PROTOS[+kind.slice(1)]; if (sp) this.spawnProtoGroup(sp); return; }
     switch (kind) {
       case "drone": {
         const n = (this.ease > 0.5 ? 3 : 4) + extra * 2, mv = this.level.moves?.drone, s = r.chance(0.5) ? 1 : -1;
@@ -1365,14 +1437,15 @@ export class Game {
     // rings round it show the level (none at level 1). Gentle levels stop at 2; the gallery shows level 1.
     const base = 1 + Math.floor(this.minutesIn / 2.5 + this.level.startDifficulty * 2);
     const up = new Rng(this.level.seed * 7919 + this.waveIndex * 131).chance(0.25) ? 1 : 0;
-    const lvl = this.demo ? (this.labWaves ? this.labLvl : 1) : clamp(base + up + (this.skill === 2 ? 1 : 0), 1, this.level.gentle ? 2 : 5);
+    const lvl = this.demo ? (this.labWaves ? this.labLvl : 1) : clamp(base + up + (this.skill === 2 && this.minutesIn >= HARD_LEVEL_AFTER ? 1 : 0), 1, this.level.gentle ? 2 : 5);
     for (let i = 0; i < lvl - 1; i++) g.add(polylines([circle(r + 12 + i * 11, 32)], true, M(0xffd860, 1.1, 0.75)));
     const fireScale = (this.level.gentle?.fire ?? 1) * Math.max(0.45, 1 - 0.35 * d) * (1 + 0.8 * this.ease) / (1 + 0.08 * (tough - 1));
     // Tougher the further you get: with the difficulty, plus 25% more health per minute flown, and more
     // as your ship gets stronger (fire a little faster too). Rocks stay easier.
     if (kind !== "rock") hp *= (1 + 0.8 * d) * (1 + 0.25 * this.minutesIn) * (1 - 0.25 * this.ease) * tough;
     else hp *= Math.sqrt(tough);
-    hp *= (1 + 0.3 * (lvl - 1)) * (this.demo ? 1 : SKILL_ENEMY_HP[this.skill] ?? 1);
+    const skillHp = this.skill === 2 ? 1 + (SKILL_ENEMY_HP[2] - 1) * clamp(this.minutesIn / HARD_RAMP_MIN, 0, 1) : SKILL_ENEMY_HP[this.skill] ?? 1;
+    hp *= (1 + 0.3 * (lvl - 1)) * (this.demo ? 1 : skillHp);
     score = Math.round((score * (1 + 0.2 * this.minute) * (1 + 0.25 * (lvl - 1))) / 10) * 10;  // worth more each danger level and enemy level
     const e: Enemy = {
       kind, obj: g, mats, color: new THREE.Color(color), rng, x, y, sx: x, sy: y, age: 0, hp, maxHp: hp, r, score,
@@ -1695,7 +1768,7 @@ export class Game {
   }
 
   // --- Bosses: three big sections, one open at a time; one attack at a time (warning, attack, rest) ---
-  private spawnBoss(kind: BossKind) {
+  private spawnBoss(kind: BossKind, levelPhase = 1) {
     const def = BOSS_DEFS[kind];
     const rng = new Rng(this.level.seed * 7777 + this.bossIndex * 31);
     const frame = new THREE.Group();
@@ -1703,7 +1776,8 @@ export class Game {
     const parts: BossPart[] = [];
     const d = this.difficulty;
     const labBoss = !!this.demo && kind.startsWith("cb"), labTough = clamp((this.firepower(true) / ((PULSE_DMG / 0.09) * 0.6)) ** 0.65, 1, 40);
-    const hpScale = labBoss ? LAB_BOSS_HP * FINAL_BOSS_HP * labTough ** 0.9 : (this.demo ? 0.25 : this.level.gentle ? 0.8 : 0.72) * (this.demo ? 1 : [0.7, 1, 1.2][this.skill] ?? 1) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * this.toughFor(true) ** 0.9;
+    const phase = labBoss ? this.labPhase : levelPhase;
+    const hpScale = (phase === 2 ? 1.6 : 1) * (labBoss ? LAB_BOSS_HP * FINAL_BOSS_HP * labTough ** 0.9 : (this.demo ? 0.25 : this.level.gentle ? 0.8 : 0.72) * (this.demo ? 1 : [0.7, 1, 1.2][this.skill] ?? 1) * (1 + 0.6 * d) * (1 + 0.15 * this.minutesIn) * this.toughFor(true) ** 0.9);
     def.sections.forEach((sec, stage) => {
       for (const [ox, oy] of sec.at) {
         const mat = lineMaterial(sec.color, 3.5, 2.4);
@@ -1733,8 +1807,9 @@ export class Game {
     }
     this.root.add(frame);
     this.boss = { kind, name: def.name, x: 0, y: HALF_H + 380, sx: 0, age: 0, parts, stage: 0, frame, frameMat, rng, spiral: 0, leaving: false,
-      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0, rage: 0, tents: [], goal: [0, 0, 0], wind: 0, swipe: null, zone: null, scale: 1 };
+      attack: null, attackIndex: 0, nextAttack: 2.2, charge: null, beams: [], tuck: 0, hidden: false, head: null, passT: 0, passDir: 1, spin: 0, mats: [], vx: 0, vy: 0, bank: 0, press: 1.5, phase, zoneT: 4, zoneSeen: new Set(), escapeAt: ESCAPE_AFTER, rage: 0, tents: [], goal: [0, 0, 0], wind: 0, swipe: null, zone: null, scale: 1 };
     this.boss.head = head;
+    if (def.twist === "escape" && !this.demo) this.boss.escapeAt = clamp((parts.reduce((a, p) => a + p.maxHp, 0) / Math.max(1, this.firepower(true))) * ESCAPE_SLACK, ESCAPE_AFTER, ESCAPE_MAX);
     // Target markers on every part (shown on the open ones), and the fortress's turning armour.
     const retMat = lineMaterial(0xffee55, 2.5, 1.8), armMat = lineMaterial(0x99aaff, 5, 1.6);
     this.boss.mats.push(retMat, armMat);
@@ -1768,11 +1843,22 @@ export class Game {
     }
     if (kind === "kraken") grow(0, -420);  // the hanging tentacles
     if (kind === "turtle") grow(0, -300);  // the head
-    const S = Math.min(1, (HALF_W * 0.86) / (x1 - x0), (HALF_H * 0.86) / (y1 - y0));
+    // Phase 2 comes back bigger; a surrounding boss fills the screen as it is.
+    const S = def.surround ? 1 : Math.min(1, (HALF_W * 0.86) / (x1 - x0), (HALF_H * 0.86) / (y1 - y0)) * (this.boss.phase === 2 ? 1.2 : 1);
     this.boss.scale = S;
     frame.scale.setScalar(S);
     // Smaller on screen: smaller hit circles, and less health to match.
     for (const p of parts) { p.r *= S; p.hp *= S; p.maxHp *= S; }
+    if (def.surround) {
+      // It closes round the middle of the screen; a faint circle shows where you're penned in.
+      this.boss.x = this.demo ? DEMO_X : 0; this.boss.y = -40;
+      frame.add(polylines([circle(PEN_R, 64)], true, lineMaterial(0x99bbff, 1.5, 0.7)));
+      this.say(`${def.name} SURROUNDS YOU - SHOOT ITS PARTS AS THEY COME ROUND ABOVE YOU`, 3.5);
+    }
+    if (this.boss.phase === 2) {
+      this.say(`PHASE 2 - ${def.name} IS BACK, BIGGER AND ANGRIER`, 3);
+      frameMat.color.set(def.color).lerp(new THREE.Color(0xffd860), 0.35).multiplyScalar(1.7);
+    }
     this.refreshShields();
     this.say(`BOSS: ${def.name}  -  ${def.tip}`, 3.5);
     sfx("warning", 0, 1);
@@ -1796,7 +1882,7 @@ export class Game {
     if (!b) return "";
     const open = b.parts.find((p) => p.alive && p.stage === b.stage);
     return `${b.name}  -  ${open ? open.label : ""}  (${b.stage + 1}/3)` + (b.rage ? `   ENRAGED x${b.rage}` : "")
-      + (BOSS_DEFS[b.kind].twist === "escape" && !b.leaving ? `   ESCAPES IN ${Math.max(0, Math.ceil(ESCAPE_AFTER - b.age))}s` : "");
+      + (BOSS_DEFS[b.kind].twist === "escape" && !b.leaving ? `   ESCAPES IN ${Math.max(0, Math.ceil(b.escapeAt - b.age))}s` : "");
   }
   /** How much harder an enraged boss hits (+30% per rage level). */
   get rageMul() { return 1 + 0.3 * (this.boss?.rage ?? 0); }
@@ -1872,6 +1958,7 @@ export class Game {
   }
 
   private removeBoss() {
+    this.clearZones();
     const b = this.boss!;
     this.endAttack(b);
     this.root.remove(b.frame);
@@ -1980,8 +2067,9 @@ export class Game {
   }
 
   private updateBoss(dt: number) {
+    this.updateZones(dt);
     const next = this.level.bosses[this.bossIndex];
-    if (!this.boss && next && this.dist >= next.at && !this.portal && !this.tunnel) { this.spawnBoss(next.kind); this.bossIndex++; }
+    if (!this.boss && next && this.dist >= next.at && !this.portal && !this.tunnel) { this.spawnBoss(next.kind, next.phase); this.bossIndex++; }
     const b = this.boss;
     if (!b) return;
     b.age += dt;
@@ -2001,6 +2089,11 @@ export class Game {
     else if (b.kind === "turtle") { tx = cx + Math.sin(T * 0.22) * sway * 0.8 + wave(25, 0.9, 1.7, 2); ty = home - Math.abs(Math.sin(T * 1.4)) * 18; }  // a crawl that bobs with each step
     else if (b.kind === "kraken") { tx = cx + (this.demo ? 60 : 150) * Math.sin(T * 0.25); ty = home + 30 + 28 * Math.sin(T * 0.8) + 10 * Math.sin(T * 2.1); }  // drifting, pulsing like a swimmer
     else if (b.kind === "mothership") { tx = cx + (this.demo ? 80 : 230) * Math.sin(T * 0.17); ty = home + 20 + 8 * Math.sin(T * 0.5); }  // a slow, heavy glide
+    else if (def.surround) {
+      tx = cx; ty = -40;
+      // It turns one way, then the other; faster each section (and in phase 2).
+      b.spin += dt * (0.3 + 0.1 * st) * (b.phase === 2 ? 1.35 : 1) * (Math.sin(T * 0.21) + 0.25 > 0 ? 1 : -1);
+    }
     else if (def.move === "anchored") { tx = cx + wave(60, 0.3, 0.8, 0); ty = home + 10 + wave(16, 0.6, 1.3, 1); }
     else if (def.move === "edges") { tx = cx + (this.demo ? 120 : 330) * Math.cos(T * 0.4); ty = home - 40 + 60 * Math.sin(T * 0.8); }
     else if (def.move === "drift") { tx = cx + (this.demo ? 60 : 150) * Math.sin(T * 0.25); ty = home + 30 + 28 * Math.sin(T * 0.8); }
@@ -2061,22 +2154,26 @@ export class Game {
     // It banks into its movement; the turtle waddles, the fortress rocks a little.
     b.bank += (clamp(-b.vx / 1600, -0.13, 0.13) - b.bank) * (1 - Math.exp(-dt * 3));
     const extra = b.kind === "turtle" ? Math.sin(T * 2.8) * 0.05 : b.kind === "fortress" ? Math.sin(T * 0.7) * 0.025 : b.kind === "warden" ? b.spin : b.kind === "kraken" ? Math.sin(T * 0.6) * 0.06 : b.kind === "hive" ? Math.sin(T * 9) * 0.02 : 0;
-    const R = b.bank + extra;
+    const R = def.surround ? b.spin : b.bank + extra;
     b.frame.rotation.z = R;
     for (const p of b.parts) if ((p.punchT ?? -1) >= 0) this.updatePunch(b, p, dt);
     if (b.kind === "turtle") this.updateTuck(b, dt);
     if (b.kind === "kraken") this.updateTentacles(b, dt, R);
     if (def.twist) this.bossTwist(b, def, dt);
+    if (def.zones?.length && !b.leaving && b.age > 3) {
+      b.zoneT -= dt;
+      if (b.zoneT <= 0) { b.zoneT = (b.phase === 2 ? 4.2 : 6.5) * (1 - 0.12 * st); this.addZone(b, def.zones[b.rng.int(0, def.zones.length - 1)]); }
+    }
     if (b.kind !== "turtle" && b.kind !== "warden" && def.twist !== "bloom") { const h = b.attack?.kind === "hide" && b.attack.phase === "fire"; if (h !== b.hidden) { b.hidden = h; this.refreshShields(); } }
     if (b.attack?.kind === "pull" && b.attack.phase === "fire" && this.dead <= 0) {
       // Gravity: the ship is drawn toward the boss.
-      const dx = b.x - this.sx, dy = b.y - this.sy, l = Math.hypot(dx, dy) || 1;
+      const pt = def.surround ? (this.emitters(b)[0] ?? b) : b, dx = pt.x - this.sx, dy = pt.y - this.sy, l = Math.hypot(dx, dy) || 1;
       this.sx = clamp(this.sx + (dx / l) * this.shotSpeed(170) * dt, -HALF_W + 50, HALF_W - 50); this.sy = clamp(this.sy + (dy / l) * this.shotSpeed(170) * dt, -HALF_H + 50, HALF_H - 60);
       if (Math.random() < 0.6) { const f = Math.random(); this.spark(this.sx + dx * f, this.sy + dy * f, (dx / l) * 300, (dy / l) * 300, 0.3, new THREE.Color(0.8, 0.9, 2.2)); }
     }
     if (b.kind === "hive") for (const p of b.parts) if (p.label === "WINGS") p.obj.scale.set(1, 0.45 + 0.55 * Math.abs(Math.sin(T * 15)), 1);  // buzzing wings
     if (b.kind === "mothership") for (const p of b.parts) if (p.label === "TURRETS" && p.alive) p.obj.rotation.z = Math.atan2(this.sy - (b.y + p.oy), this.sx - (b.x + p.ox)) - Math.PI / 2 - R;  // turrets track you
-    if (b.kind === "hive" && b.attack?.kind === "gust" && b.attack.phase === "fire") {
+    if ((b.kind === "hive" || b.kind.startsWith("cb")) && b.attack?.kind === "gust" && b.attack.phase === "fire") {
       // The wind pushes your ship sideways; streaks show which way.
       if (this.dead <= 0) this.sx = clamp(this.sx + b.wind * this.shotSpeed(250) * dt, -HALF_W + 50, HALF_W - 50);
       for (let i = 0; i < 3; i++) this.spark(-b.wind * HALF_W * Math.random(), (Math.random() * 2 - 1) * HALF_H, b.wind * 1100, 0, 0.35, new THREE.Color(0.8, 1.6, 1.5));
@@ -2086,19 +2183,34 @@ export class Game {
     const cr = Math.cos(R), sr = Math.sin(R);
     for (const p of b.parts) { const lx = p.lx ?? p.ox, ly = p.ly ?? p.oy; p.obj.position.set(lx, ly, 1); p.ox = (lx * cr - ly * sr) * b.scale; p.oy = (lx * sr + ly * cr) * b.scale; }
     if (b.leaving && b.y > HALF_H + 520) { this.say("THE BOSS GOT AWAY"); this.removeBoss(); return; }
+    if (def.surround && this.dead <= 0) {
+      const dx = this.sx - b.x, dy = this.sy - b.y, d = Math.hypot(dx, dy);
+      if (d > PEN_R) { this.sx = b.x + (dx / d) * PEN_R; this.sy = b.y + (dy / d) * PEN_R; if (Math.random() < 0.5) this.spark(this.sx, this.sy, -dx / d * 120, -dy / d * 120, 0.3, new THREE.Color(0.8, 1.2, 2.4)); }
+    }
     // Bumping into it hurts.
-    if (this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w * b.scale && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h * b.scale) this.hurt(35 * this.rageMul);
+    if (!def.surround && this.dead <= 0 && Math.abs(this.sx - b.x) < BOSS_DEFS[b.kind].w * b.scale && Math.abs(this.sy - b.y) < BOSS_DEFS[b.kind].h * b.scale) this.hurt(35 * this.rageMul);
     this.updateBeams(dt);
     if (b.y > HALF_H - 40 || b.leaving) { this.endAttack(b); return; }
-    // The attack cycle.
-    const pace = (this.level.gentle?.fire ?? 1) * Math.max(0.7, 1 - 0.2 * this.difficulty) * (1 - 0.08 * b.rage);
+    // The attack cycle. Concept bosses are more aggressive: shorter warnings and pauses, faster fire (faster
+    // still each section), and between attacks the open section keeps shooting at you.
+    const cb = b.kind.startsWith("cb");
+    const pace = (this.level.gentle?.fire ?? 1) * Math.max(0.7, 1 - 0.2 * this.difficulty) * (1 - 0.08 * b.rage) * (cb ? 0.78 * ([1, 0.88, 0.76][st] ?? 0.76) * (b.phase === 2 ? 0.8 : 1) : 1);
+    if (cb && (!b.attack || b.attack.phase === "warn") && (!b.hidden || BOSS_DEFS[b.kind].twist === "bloom") && !b.leaving) {
+      b.press -= dt;
+      const em = this.emitters(b).filter((e) => e.y < HALF_H - 30 && Math.abs(e.x) < HALF_W - 30);  // only from parts you can see
+      if (b.press <= 0 && em.length && this.dead <= 0) {
+        b.press = 0.75 * pace * (b.hidden ? 1.7 : 1);  // (a closed Bloom Eye fires less)
+        const e = em[Math.floor(b.age * 7) % em.length], dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1;
+        this.fireShots({ x: e.x, y: e.y, r: e.r * 0.6 } as Enemy, dx / l, dy / l, (st >= 2 ? 3 : st === 1 ? 2 : 1) + (b.phase === 2 ? 1 : 0), 10, BOSS_DEFS[b.kind].surround ? 320 : 440, new THREE.Color(BOSS_DEFS[b.kind].color).multiplyScalar(2.2), 9);
+      }
+    }
     if (!b.attack) {
       b.nextAttack -= dt;
       if (b.nextAttack > 0) return;
       const list = BOSS_DEFS[b.kind].sections[st].attacks;
       const kind = list[b.attackIndex++ % list.length];
       const a = ATTACKS[kind];
-      b.attack = { kind, phase: "warn", t: a.warn, step: 0, n: 0, aim: 0, lanes: [] };
+      b.attack = { kind, phase: "warn", t: a.warn * (cb && !["grid", "sweep", "charge", "cannon", "swipe"].includes(kind) ? 0.7 : 1), step: 0, n: 0, aim: 0, lanes: [] };
       this.say(a.name, a.warn + 0.4);
       this.beginAttack(b, b.attack);
       return;
@@ -2115,8 +2227,9 @@ export class Game {
     for (const p of b.parts) p.obj.scale.setScalar(1);
     const n0 = this.eshots.length;
     this.fireAttack(b, at, dt, pace);
+    if (BOSS_DEFS[b.kind].surround) for (let i = n0; i < this.eshots.length; i++) { this.eshots[i].vx *= 0.72; this.eshots[i].vy *= 0.72; }  // from close range all round: slower
     if (b.rage > 0) for (let i = n0; i < this.eshots.length; i++) { const s = this.eshots[i]; s.dmg *= this.rageMul; s.color.lerp(new THREE.Color(2.6, 0.3, 0.3), 0.5); }  // enraged shots hit harder (and glow red)
-    if (at.t <= 0) { this.endAttack(b); b.nextAttack = (this.level.gentle ? 2.6 : 1.7) * Math.max(0.75, 1 - 0.15 * this.difficulty) * (1 - 0.12 * b.rage); }
+    if (at.t <= 0) { this.endAttack(b); b.nextAttack = cb ? 0.45 : (this.level.gentle ? 2.6 : 1.7) * Math.max(0.75, 1 - 0.15 * this.difficulty) * (1 - 0.12 * b.rage); }
   }
 
   /** Kraken: each tentacle sways from its base; a striking one rises (wind-up), lashes out to where you
@@ -2584,6 +2697,63 @@ export class Game {
   }
   private clearGifts() { for (const g of this.gifts) this.dropGiftObj(g); this.gifts = []; this.spoiledGids.clear(); }
 
+  /** A new area near you (not right on you): an outline flickers for a second, then it's live. */
+  private addZone(b: Boss, kind: ZoneKind) {
+    const surround = !!BOSS_DEFS[b.kind].surround, Z = ZONES[kind], cap = surround ? (b.phase === 2 ? 4 : 3) : b.phase === 2 ? 8 : 5;
+    if (this.zones.filter((z) => z.age < z.life).length >= cap) return;
+    const r = Z.r * (surround ? 0.5 : 1), a = b.rng.range(0, Math.PI * 2), d = b.rng.range(r * 0.55, r * 1.2);
+    let x = this.sx + Math.cos(a) * d, y = this.sy + Math.sin(a) * d;
+    if (surround) { const dx = x - b.x, dy = y - b.y, l = Math.hypot(dx, dy); if (l > PEN_R) { x = b.x + (dx / l) * PEN_R; y = b.y + (dy / l) * PEN_R; } }
+    x = clamp(x, -HALF_W + 60, this.demo && !demoWide ? HALF_W * 0.28 : HALF_W - 60); y = clamp(y, -HALF_H + 60, HALF_H - 120);
+    const obj = new THREE.Group(), col = new THREE.Color(Z.color);
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.8), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const ring = lineMaterial(Z.color, 2.5, 2);
+    obj.add(fill, polylines([circle(r, 48), circle(r * 0.7, 40)], true, ring));
+    obj.position.set(x, y, -1.5);
+    this.root.add(obj);
+    this.zones.push({ kind, x, y, r, age: 0, life: Z.life, obj, fill, ring });
+    if (!b.zoneSeen.has(kind)) { b.zoneSeen.add(kind); this.say(Z.name, 2.6); }
+    sfx("whoosh", x / HALF_W, 0.4, 0.5);
+  }
+  /** Areas: they warn for a second, then act on you while you're inside, and fade at the end. */
+  private updateZones(dt: number) {
+    this.poisonT -= dt; this.staticT -= dt;
+    for (const z of [...this.zones]) {
+      z.age += dt;
+      if (z.age >= z.life) { this.dropZone(z); continue; }
+      const warn = z.age < 1.1, fade = clamp((z.life - z.age) / 1.5, 0, 1), col = ZONES[z.kind].color;
+      (z.fill.material as THREE.MeshBasicMaterial).opacity = warn ? (Math.floor(z.age * 10) % 2 ? 0.05 : 0.12) : (0.16 + 0.05 * Math.sin(this.runTime * 3 + z.x)) * fade;
+      z.ring.opacity = warn ? (Math.floor(z.age * 10) % 2 ? 0.3 : 1) : fade;
+      z.obj.rotation.z += dt * (z.kind === "void" ? -1.2 : 0.2);
+      if (!warn && Math.random() < 0.25 * fade) { const a = Math.random() * Math.PI * 2, q = Math.sqrt(Math.random()) * z.r; this.spark(z.x + Math.cos(a) * q, z.y + Math.sin(a) * q, 0, z.kind === "fire" ? 90 : 25, 0.5, new THREE.Color(col).multiplyScalar(1.8)); }
+      if (warn || this.dead > 0) continue;
+      const dx = this.sx - z.x, dy = this.sy - z.y, d = Math.hypot(dx, dy);
+      if (d > z.r) continue;
+      if (z.kind === "poison") this.poisonT = 2;
+      else if (z.kind === "fire") this.dotAcc += 24 * dt;
+      else if (z.kind === "frost") this.slowT = Math.max(this.slowT, 0.25);
+      else if (z.kind === "static") this.staticT = 0.25;
+      else if (z.kind === "void") { const l = d || 1; this.sx -= (dx / l) * this.shotSpeed(190) * dt; this.sy -= (dy / l) * this.shotSpeed(190) * dt; if (d < z.r * 0.3) this.dotAcc += 14 * dt; }
+    }
+    if (this.poisonT > 0 && this.dead <= 0) { this.dotAcc += 6 * dt; if (Math.random() < 0.3) this.spark(this.sx + (Math.random() - 0.5) * 30, this.sy, 0, 60, 0.4, new THREE.Color(0.5, 2.4, 0.6)); }
+    if (this.staticT > 0 && Math.random() < 0.4) this.spark(this.sx + (Math.random() - 0.5) * 40, this.sy + 20, (Math.random() - 0.5) * 200, 80, 0.2, new THREE.Color(2.4, 2.2, 0.5));
+    if (this.dotAcc >= 4) { const d = Math.floor(this.dotAcc); this.dotAcc -= d; this.hurt(d, true); }
+  }
+  /** Damage over time (areas): no hit flash or invulnerability, and it goes through shields. */
+  private dotHurt(dmg: number) {
+    if (this.demo) { if (this.labWaves) this.labHits++; return; }
+    const scale = (this.skill === 0 ? 0.6 : this.skill === 2 ? 1.3 : 1) * (this.level.gentle?.damage ?? 1) * (this.level.harm ?? 1);
+    this.hull -= dmg * scale;
+    this.lastHurt = this.runTime;
+    if (this.hull <= 0) { this.invuln = 0; this.shieldHits = 0; this.hull = 0.01; this.hurt(1); }  // (goes the usual way: lose a life)
+  }
+  private dropZone(z: Zone) {
+    this.root.remove(z.obj); z.fill.geometry.dispose(); (z.fill.material as THREE.Material).dispose(); disposeMaterial(z.ring);
+    z.obj.traverse((o) => { const m = o as THREE.Mesh; if (m !== z.fill) m.geometry?.dispose(); });
+    this.zones.splice(this.zones.indexOf(z), 1);
+  }
+  private clearZones() { for (const z of [...this.zones]) this.dropZone(z); this.poisonT = 0; this.staticT = 0; this.dotAcc = 0; }
+
   /** Concept bosses' own rules. Regrow: a destroyed wall plate comes back after 7 s while its layer still
    *  stands. Bloom: shielded all over except about 3 s in every 6.5, and it attacks only while open.
    *  Escape: ESCAPE_AFTER s into the fight it leaves with the loot. */
@@ -2611,7 +2781,7 @@ export class Game {
       const warn = !open && cyc > 2.9 && Math.floor(b.age * 12) % 2 === 0;
       if (!b.rage) b.frameMat.color.set(def.color).multiplyScalar(open || warn ? 2 : 0.6);
     } else if (def.twist === "escape" && !b.leaving) {
-      const left = ESCAPE_AFTER - b.age;
+      const left = b.escapeAt - b.age;
       if (left < 15 && left + dt >= 15) this.say("15 SECONDS - IT'S ABOUT TO RUN", 2);
       if (left <= 0) { b.leaving = true; this.endAttack(b); this.say("THE RUNNER ESCAPED WITH THE LOOT", 2.5); }
     }
@@ -2742,7 +2912,7 @@ export class Game {
         break;
       }
       case "sweep": {
-        for (const e of em) { const a = Math.atan2(this.sy - e.y, this.sx - e.x); this.addBeam(e.x, e.y, a, 1500, 22, true, ATTACKS.sweep.warn + ATTACKS.sweep.time, e); }
+        for (const e of b.kind.startsWith("cb") ? em.slice(0, 2) : em) { const a = Math.atan2(this.sy - e.y, this.sx - e.x); this.addBeam(e.x, e.y, a, 1500, 22, true, ATTACKS.sweep.warn + ATTACKS.sweep.time, e); }
         break;
       }
       case "charge": sfx("warning", 0, 0.5, 1.4); break;
@@ -2862,10 +3032,10 @@ export class Game {
       case "eggs":
         if (every(0.65)) { const x = b.x + b.rng.range(-60, 60) * b.scale, y = b.y + 150 * b.scale; this.eshots.push({ x, y, vx: b.rng.range(-140, 140), vy: -70, r: 14, color: new THREE.Color(2.4, 1.6, 0.5), dmg: 10, life: 9, fuse: b.rng.range(1.4, 2), look: "egg" }); }
         break;
-      case "minions": if (every(0.8)) this.minions(b, BOSS_DEFS[b.kind].minion ?? "drone", 2, 0, -60); break;
+      case "minions": if (every(0.8)) { this.minions(b, BOSS_DEFS[b.kind].minion ?? "drone", 2, 0, -60); if (b.kind.startsWith("cb")) for (const e of em) { const [ax, ay] = aimAt(e); this.fireShots(fake(e), ax, ay, 3, 14, 430, new THREE.Color(BOSS_DEFS[b.kind].color).multiplyScalar(2.2), 9); } } break;
       case "balls":
         // Big bouncing balls (they can be shot down).
-        if (every(0.9)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); this.eshots.push({ x: e.x, y: e.y, vx: ax * this.shotSpeed(330), vy: ay * this.shotSpeed(330), r: 22, color: new THREE.Color(2.2, 2.2, 2.4), dmg: 14, life: 7, bounce: 3, homing: 0.01 }); }
+        if (every(b.kind.startsWith("cb") ? 0.55 : 0.9)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); this.eshots.push({ x: e.x, y: e.y, vx: ax * this.shotSpeed(330), vy: ay * this.shotSpeed(330), r: 22, color: new THREE.Color(2.2, 2.2, 2.4), dmg: 14, life: 7, bounce: 3, homing: 0.01 }); }
         break;
       case "summon":
         // The older bosses call in help: drones, fighters or blinkers.
@@ -2893,12 +3063,12 @@ export class Game {
         }
         break;
       // grid / sweep: the beams do the work (updateBeams); charge: the movement does.
-      default: this.signature(b, at, dt, em, every, aimAt);
+      default: this.signature(b, at, dt, em, every, aimAt, pace);
     }
   }
 
   /** The concept bosses' signature attacks (one each). */
-  private signature(b: Boss, at: BossAttack, dt: number, em: { x: number; y: number; r: number }[], every: (s: number) => boolean, aimAt: (e: { x: number; y: number }) => [number, number]) {
+  private signature(b: Boss, at: BossAttack, dt: number, em: { x: number; y: number; r: number }[], every: (s: number) => boolean, aimAt: (e: { x: number; y: number }) => [number, number], pace = 1) {
     const e0 = em[0] ?? { x: b.x, y: b.y, r: 40 }, sp = (v: number) => this.shotSpeed(v), C = (r: number, g: number, bl: number) => new THREE.Color(r, g, bl);
     const shot = (x: number, y: number, vx: number, vy: number, r: number, color: THREE.Color, more: Partial<Shot> = {}) => this.eshots.push({ x, y, vx, vy, r, color, dmg: 10, life: 5, ...more });
     const elapsed = ATTACKS[at.kind].time - at.t;
@@ -2915,7 +3085,11 @@ export class Game {
       (at.marks ??= []).push([x, y, t]);
       for (let i = 0; i < 10; i++) this.spark(vertical ? x + b.rng.range(-6, 6) : x + b.rng.range(-30, 30), vertical ? -HALF_H + (i / 9) * 2 * HALF_H : y + b.rng.range(0, 20), 0, vertical ? 0 : 60, t, color);
     };
+    const cb = b.kind.startsWith("cb");
     switch (at.kind) {
+      case "pull": if (cb && every(0.32)) { b.spiral += 0.5; for (let i = 0; i < 3; i++) { const a = b.spiral + (i * Math.PI * 2) / 3; shot(e0.x, e0.y, Math.cos(a) * sp(240), Math.sin(a) * sp(240), 10, C(1.2, 1.2, 2.6)); } } break;
+      case "hide": if (cb && every(0.55)) for (const p of b.parts.filter((q) => q.alive)) { if (b.rng.chance(0.6)) continue; const x = b.x + p.ox, y = b.y + p.oy, [ax, ay] = aimAt({ x, y }); shot(x, y, ax * sp(400), ay * sp(400), 9, C(2, 2, 2.4)); } break;
+      case "gust": if (cb && every(0.3)) { const x = -b.wind * (HALF_W - 10), y = clamp(this.sy + b.rng.range(-200, 200), -HALF_H + 50, HALF_H - 50); shot(x, y, b.wind * sp(380), b.rng.range(-40, 40), 9, C(1.4, 2.4, 2)); } break;
       case "coil":
         // A ring closes in on where you are, with one gap to break out through.
         if (every(1.3)) {
@@ -2926,7 +3100,7 @@ export class Game {
         break;
       case "crossfire":
         // Shots from the left and right edges of the screen, in turn, at your height.
-        if (every(0.28)) {
+        if (every(0.17)) {
           const s = at.n++ % 2 ? 1 : -1, x = s * (HALF_W - 20), y = clamp(this.sy + b.rng.range(-150, 150), -HALF_H + 60, HALF_H - 60), [ax, ay] = aimAt({ x, y });
           shot(x, y, ax * sp(430), ay * sp(430), 9, C(2.4, 0.5, 1.8));
         }
@@ -2938,7 +3112,7 @@ export class Game {
           for (const s of this.eshots) if (!s.held) { s.held = [s.vx, s.vy]; s.vx = 0; s.vy = 0; }
           this.flash = Math.max(this.flash, 0.3); sfx("shield", 0, 0.8, 0.5);
         }
-        if (at.n === 1 && every(0.2)) {
+        if (at.n === 1 && every(0.12)) {
           const k = (at.aim = (at.aim + 1) % 12), a = (k / 12) * Math.PI * 2 - Math.PI / 2, v = sp(300);
           this.eshots.push({ x: e0.x + Math.cos(a) * 90, y: e0.y + Math.sin(a) * 90, vx: 0, vy: 0, r: 10, color: C(1.6, 2, 2.6), dmg: 10, life: 6, held: [Math.cos(a) * v, Math.sin(a) * v] });
           sfx("menuMove", e0.x / HALF_W, 0.5, 2);
@@ -2967,11 +3141,11 @@ export class Game {
         break;
       case "web":
         // Web blobs: they fly at you, stop and stay a while; touching one slows you. Shoot them away.
-        if (every(0.45)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); shot(e.x, e.y, ax * sp(330), ay * sp(330), 26, C(1.6, 1.6, 1.8), { dmg: 4, slow: true, life: 8, stop: b.rng.range(0.7, 1.3), shoot: true }); }
+        if (every(0.3)) { const e = em[at.n++ % em.length], [ax, ay] = aimAt(e); shot(e.x, e.y, ax * sp(360), ay * sp(360), 26, C(1.6, 1.6, 1.8), { dmg: 4, slow: true, life: 8, stop: b.rng.range(0.6, 1.1), shoot: true }); if (at.n % 2) this.fireShots({ x: e.x, y: e.y, r: e.r } as Enemy, ax, ay, 3, 12, 460, C(2.4, 2, 0.6), 9); }
         break;
       case "firefall":
         // Fire falls from the top near you; sparks show where a moment before.
-        if (every(0.4)) mark(clamp(this.sx + b.rng.range(-240, 240), -HALF_W + 40, HALF_W - 40), HALF_H - 20, 0.5, C(2.6, 1, 0.2), false);
+        if (every(0.2)) mark(clamp(this.sx + b.rng.range(-300, 300), -HALF_W + 40, HALF_W - 40), HALF_H - 20, 0.5, C(2.6, 1, 0.2), false);
         break;
       case "glitch":
         // Columns of corrupt data on a grid near you; a hit reverses your controls for a while.
@@ -2983,7 +3157,7 @@ export class Game {
         break;
       case "sandwave":
         // A wave of sand rolls up from the bottom across the whole width; one gap.
-        if (every(1.1)) { const n = Math.floor((2 * HALF_W) / 70), gap = b.rng.int(1, n - 4); for (let i = 0; i <= n; i++) if (i < gap || i > gap + 2) shot(-HALF_W + i * 70, -HALF_H - 10, 0, sp(230), 13, C(2.4, 1.8, 0.7), { life: 6 }); sfx("whoosh", 0, 0.5, 0.7); }
+        if (every(1.2 / pace)) { const n = Math.floor((2 * HALF_W) / 70), gap = b.rng.int(1, n - 5); for (let i = 0; i <= n; i++) if (i < gap || i > gap + 3) shot(-HALF_W + i * 70, -HALF_H - 10, 0, sp(230), 13, C(2.4, 1.8, 0.7), { life: 6 }); sfx("whoosh", 0, 0.5, 0.7); }
         break;
       case "coral":
         // A coral wall grows across the screen (a gap at one end); it stays a while. Shoot a way through.
@@ -3006,7 +3180,7 @@ export class Game {
       }
       case "torpedo":
         // Big slow torpedoes that steer at you and burst after a while - shoot them first.
-        if (every(0.85)) for (const e of em) shot(e.x, e.y - e.r * 0.5, b.rng.range(-80, 80), -sp(110), 16, C(0.4, 2.4, 2), { homing: 0.7, fuse: 3.4, life: 6, dmg: 14 });
+        if (every(0.5)) for (const e of em) shot(e.x, e.y - e.r * 0.5, b.rng.range(-120, 120), -sp(170), 16, C(0.4, 2.4, 2), { homing: 0.8, fuse: 2.8, life: 6, dmg: 14 });
         break;
       case "rainbow":
         // A white shot that splits into a rainbow fan aimed at you.
@@ -3018,9 +3192,10 @@ export class Game {
         break;
       case "deal":
         // Four cards, dealt across the top half; each flips into its suit's attack unless you shoot it.
-        if (every(0.45) && at.n < 4) {
-          const k = at.n++, tx = (k - 1.5) * (HALF_W * 0.5), ty = b.rng.range(60, 220), dx = tx - e0.x, dy = ty - e0.y, T = 0.8;
-          shot(e0.x, e0.y, dx / T, dy / T, 18, C(2.4, 2.4, 2.4), { stop: T, fuse: 2.2, card: b.rng.int(0, 3), shoot: true, life: 4 });
+        if (every(0.32) && at.n < 6) {
+          const k = at.n++, tx = (k - 2.5) * (HALF_W * 0.32), ty = b.rng.range(60, 220), dx = tx - e0.x, dy = ty - e0.y, T = 0.8;
+          shot(e0.x, e0.y, dx / T, dy / T, 18, C(2.4, 2.4, 2.4), { stop: T, fuse: 1.7, card: b.rng.int(0, 3), shoot: true, life: 4 });
+          { const [ax, ay] = aimAt(e0); this.fireShots({ x: e0.x, y: e0.y, r: e0.r } as Enemy, ax, ay, 2, 10, 450, C(2.4, 2.4, 2.4), 8); }
           sfx("menuMove", e0.x / HALF_W, 0.6, 1.4);
         }
         break;
@@ -3029,7 +3204,7 @@ export class Game {
         if (this.dead <= 0) this.sx = clamp(this.sx + at.aim * this.shotSpeed(220) * dt, -HALF_W + 50, HALF_W - 50);
         for (const s of this.eshots) s.vx += at.aim * 260 * dt;
         if (Math.random() < 0.5) this.spark(-at.aim * HALF_W * Math.random(), (Math.random() * 2 - 1) * HALF_H, at.aim * 900, -120, 0.35, C(1.6, 2.2, 1.6));
-        if (every(0.8)) { const [ax, ay] = aimAt(e0); shot(e0.x, e0.y, ax * sp(300), ay * sp(300), 22, C(2.2, 2.2, 2.4), { bounce: 3, life: 7, dmg: 14 }); }
+        if (every(0.45)) { const e = em[at.n++ % em.length] ?? e0, [ax, ay] = aimAt(e); shot(e.x, e.y, ax * sp(330), ay * sp(330), 22, C(2.2, 2.2, 2.4), { bounce: 3, life: 7, dmg: 14 }); this.fireShots({ x: e.x, y: e.y, r: e.r } as Enemy, ax, ay, 3, 14, 420, C(1.6, 2.4, 1.6), 9); }
         break;
       }
       case "rewind":
@@ -3050,7 +3225,7 @@ export class Game {
       }
       case "bulwark":
         // Walls of shots coming down from it, a gap in each.
-        if (every(1.0)) { const n = Math.floor((2 * HALF_W) / 58), gap = b.rng.int(1, n - 4); for (let i = 0; i <= n; i++) if (i < gap || i > gap + 2) shot(-HALF_W + i * 58, b.y - 150 * b.scale, 0, -sp(170), 11, C(0.5, 1.8, 2.6), { life: 8 }); }
+        if (every(1.2 / pace)) { const n = Math.floor((2 * HALF_W) / 58), gap = b.rng.int(1, n - 5); for (let i = 0; i <= n; i++) if (i < gap || i > gap + 3) shot(-HALF_W + i * 58, b.y - 150 * b.scale, 0, -sp(170), 11, C(0.5, 1.8, 2.6), { life: 8 }); }
         break;
       case "petals":
         // Rings that curl round in loops, like petals.
@@ -3110,7 +3285,7 @@ export class Game {
         beam.x = b.x + beam.ox; beam.y = b.y + beam.oy;
         const want = Math.atan2(this.sy - beam.y, this.sx - beam.x);
         let d = want - beam.ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-        beam.ang += clamp(d, -0.42 * dt, 0.42 * dt) * (beam.warn ? 3 : 1);
+        if (!beam.warn) beam.ang += clamp(d, -0.42 * dt, 0.42 * dt);  // the guide line holds still: move off it
       }
       beam.obj.position.set(beam.x, beam.y, 3);
       beam.obj.rotation.z = beam.ang - Math.PI / 2;
@@ -3236,6 +3411,7 @@ export class Game {
     this.demoT = 0; this.demoSpawnT = 0.5; this.demoSpawnedAt = 0; this.demoPhase = -1;
     this.demoMove = "default"; this.demoVar = 0; this.manualT = 0;
     this.labWaves = null; this.labQueue = [];
+    this.clearZones();
     this.weapon = kind === "ship" ? 1 : kind in BOSS_DEFS ? 4 : 3;
     this.primaries = ["pulse"];
     this.addons = [];

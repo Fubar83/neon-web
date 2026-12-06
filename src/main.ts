@@ -409,10 +409,12 @@ function hangarKeys() {
 
 // --- Concept lab: the 128 concept prototypes, shown like the gallery ---
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
+const ZONE_WORD: Record<string, string> = { poison: "green poison", fire: "red fire", frost: "blue frost", void: "purple void", static: "yellow static" };
 const LAB_LIST: GalleryEntry[] = LAB.map((l) => ({
   kind: l.id as DemoKind, name: (l.boss ? "Boss: " : "") + l.name, color: hex(l.boss ? BOSS_PROTOS[l.num]?.color ?? 0xffffff : PROTOS[l.num]?.color ?? 0xffffff),
   stats: [["Family", l.family], ...(l.header ? [["Theme / threat", l.header] as [string, string]] : []), ["Concept", "#" + l.num + (l.boss ? " of 23 bosses" : " of 105 enemies")],
-    ...(l.boss ? [["Signature", (BOSS_PROTOS[l.num]?.sig ?? "-").toUpperCase()]] as [string, string][] : [["Primary", weaponName(PROTOS[l.num]?.fire)], ["Secondary", weaponName(PROTOS[l.num]?.fire2)]] as [string, string][])],
+    ...(l.boss ? [["Signature", (BOSS_PROTOS[l.num]?.sig ?? "-").toUpperCase()], ["Areas", (BOSS_PROTOS[l.num]?.zones ?? []).map((z) => ZONE_WORD[z]).join(", ") || "none"],
+      ...(BOSS_PROTOS[l.num]?.surround ? [["Arena", "SURROUNDS YOU - you're penned in the middle"]] : [])] as [string, string][] : [["Primary", weaponName(PROTOS[l.num]?.fire)], ["Secondary", weaponName(PROTOS[l.num]?.fire2)]] as [string, string][])],
   abilities: l.lines.map(([k, v]) => k.toUpperCase() + ": " + v),
 }));
 const LAB_NOTE = "PROTOTYPE, built from shared building blocks to try the idea: looks, moves and attacks follow the concept; some twists are simplified. Fly the ship (arrows / WASD, J fires) to test it - it can't be destroyed here. Every enemy fires both its weapons.";
@@ -464,8 +466,10 @@ function openGallery(lab = false) {
   $("msg").style.right = "31%";
   previewId = "";
   setWorld(GALLERY_LEVEL);
+  const phase = game?.labPhase ?? 1;  // the boss phase picked in the lab stays picked
   if (game) { scene.remove(game.root); game.dispose(); }
   game = new Game(GALLERY_LEVEL, 1);
+  game.labPhase = phase;
   scene.add(game.root);
   showEntry(galleryIndex);
   setDrawer(drawerHidden);
@@ -509,6 +513,9 @@ function showEntry(i: number) {
   $("gstats").innerHTML = e.stats.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
   $("gabil").innerHTML = e.abilities.map((a) => `<li>${a}</li>`).join("");
   if (labMode) { if (e.kind.startsWith("cb") && labWaveMode === 2) labWaveMode = 1; applyLabWaves(); }
+  const ph = $("gphase");
+  ph.style.display = labMode && e.kind.startsWith("cb") ? "block" : "none";
+  ph.textContent = game?.labPhase === 2 ? "PHASE 2: bigger, tougher, angrier, more areas - press 1 (or tap) for phase 1" : "PHASE 1 - press 2 (or tap) for phase 2: bigger, tougher, angrier";
   updateLabWaveLine();
   $("gnote").textContent = labMode ? LAB_NOTE : ["ship", "weapons", "fortress", "dreadnought", "warden"].includes(e.kind) ? "" : GALLERY_NOTE;
 }
@@ -593,6 +600,11 @@ function tick(dt: number) {
     if (input.hit("KeyQ", "PageUp", "GalPrev")) { sfx("menuMove"); showEntry(galleryIndex - 1); }
     if (input.hit("KeyH")) game.showHits = !game.showHits;
     if (labMode && input.hit("KeyI", "LabDrawer")) { sfx("menuMove"); setDrawer(!drawerHidden); }
+    // Boss phase: 1 / 2 pick it (F is full screen), tapping the phase line toggles it.
+    if (labMode && LAB[galleryIndex].boss) {
+      const want = input.hit("Digit1", "Numpad1") ? 1 : input.hit("Digit2", "Numpad2") ? 2 : input.hit("LabPhase") ? (game.labPhase === 2 ? 1 : 2) : 0;
+      if (want && want !== game.labPhase) { game.labPhase = want; sfx("menuSelect"); showEntry(galleryIndex); }
+    }
     if (labMode && input.hit("KeyV", "LabWaves")) { labWaveMode = (labWaveMode + 1) % (LAB[galleryIndex].boss ? 2 : 3); sfx("menuSelect"); applyLabWaves(); }
     game.update(dt, input);
     world?.update(dt, 120);
@@ -790,6 +802,7 @@ initStore().catch(() => {}).then(() => {
   lab: (i: number) => { openGallery(true); showEntry(i); },
   labDrawer: (hidden: boolean) => setDrawer(hidden),
   labWaves: (mode: number) => { labWaveMode = mode; applyLabWaves(); },
+  labPhase: (p: number) => { if (game) { game.labPhase = p; showEntry(galleryIndex); } },
   hangar: () => { menuIndex = LEVELS.length; startLevel(); },
   touch,
   get loadout() { return loadout; },
