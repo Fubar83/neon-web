@@ -59,6 +59,9 @@
       #list { min-width: 420px; background: rgba(5,5,15,0.85); border-top: 2px solid #3aa; border-bottom: 2px solid #3aa; padding: 8px 0; }
       .item { padding: 6px 24px; color: #9ab; cursor: pointer; letter-spacing: 0.08em; }
       .item.sel { background: rgba(30,150,200,0.35); color: #fff; box-shadow: inset 4px 0 #5ef; }
+      .item.locked { color: #4a5566; }
+      .item.locked.sel { color: #8592a6; background: rgba(60,70,90,0.35); box-shadow: inset 4px 0 #556; }
+      #menunote { min-height: 18px; color: #ffd860; font-size: 13px; letter-spacing: 0.08em; transition: opacity 0.6s; opacity: 0; margin: 4px 0; }
       .group { padding: 8px 18px 2px; color: #f6c; font-size: 12px; letter-spacing: 0.15em; }
       .dinfo { padding: 4px 24px 8px; color: #8ab; font-size: 12px; letter-spacing: 0.05em; }
       .dinfo .dd { display: inline-block; width: 1.5em; text-align: center; margin-left: 3px; border-radius: 3px; color: #567; border: 1px solid #234; }
@@ -216,8 +219,9 @@
       <div id="gtoggle" class="tapk" data-key="LabDrawer" style="display:none"></div>
       <div id="hangar" style="display:none"></div>
       <div id="menu">
-        <h1>NEON</h1>
+        <h1 id="title">NEON</h1>
         <div class="sub">SELECT A LEVEL</div>
+        <div id="menunote"></div>
         <div id="list"></div>
         <div id="skill"></div>
         <div id="skilldesc"></div>

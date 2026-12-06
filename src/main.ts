@@ -191,28 +191,84 @@ function startMusic(style: ConstructorParameters<typeof Music>[0], seed: number,
   musicBus.gain.value = musicMuted ? 0 : 0.5;
 }
 
+// --- Progress: each level opens once the one before it is cleared (on any difficulty). The kids' level and
+// the daily challenge are always open. A secret password opens everything, plus the gallery, radio and lab. ---
+const clearedKey = (id: string) => `neon.cleared.${id}`;
+const isCleared = (id: string) => getItem(clearedKey(id)) === "1";
+const allOpen = () => getItem("neon.unlockall") === "1";
+/** The levels that unlock one after another (Neon Themes, then the Boss Worlds). */
+const chain = () => LEVELS.filter((l) => l.group !== "FOR KIDS" && !l.id.startsWith("daily"));
+/** The level to clear before this one, or null when it's open. */
+function lockedBy(i: number): LevelDef | null {
+  const l = LEVELS[i];
+  if (!l || allOpen()) return null;
+  const c = chain(), k = c.indexOf(l);
+  return k > 0 && !isCleared(c[k - 1].id) ? c[k - 1] : null;
+}
+const EXTRAS = ["HANGAR: SHIP SET-UP", "GALLERY: ENEMIES & SHIP", "RADIO: MUSIC PLAYER", "CONCEPT LAB: 128 NEW IDEAS"];
+/** The hangar is always there; the gallery, radio and lab only with the password. */
+const extraShown = (k: number) => k === 0 || allOpen();
+const entryShown = (i: number) => i < LEVELS.length || extraShown(i - LEVELS.length);
+/** A short line under the title (unlock news, why a level is locked). */
+let noteTimer = 0;
+function noteMenu(s: string) { const el = $("menunote"); el.textContent = s; el.style.opacity = "1"; clearTimeout(noteTimer); noteTimer = window.setTimeout(() => { el.style.opacity = "0"; }, 3500); }
+/** The secret password (typed on the menu; on touch screens tap the title five times). Kept as a hash. */
+const PASSWORD_LEN = 9, PASSWORD_HASH = 194259457;
+const hashWord = (s: string) => { let x = 5381; for (const c of s) x = ((x * 33) ^ c.charCodeAt(0)) >>> 0; return x; };
+function tryPassword(word: string) {
+  if (hashWord(word.toUpperCase().slice(-PASSWORD_LEN)) !== PASSWORD_HASH) return false;
+  const on = !allOpen();
+  setItem("neon.unlockall", on ? "1" : "0");
+  sfx(on ? "powerUp" : "menuMove", 0, 0.8);
+  noteMenu(on ? "ALL LEVELS, GALLERY, RADIO AND LAB UNLOCKED" : "LOCKS BACK ON");
+  if (!entryShown(menuIndex)) menuIndex = 1;
+  renderMenu();
+  return true;
+}
+let typed = "";
+window.addEventListener("keydown", (e) => { if (!inMenu || e.key.length !== 1 || !/[a-z]/i.test(e.key)) return; typed = (typed + e.key.toUpperCase()).slice(-PASSWORD_LEN); if (tryPassword(typed)) typed = ""; });
+let titleTaps: number[] = [];
+$("title").addEventListener("click", titleTapped);
+function titleTapped() {
+  const now = performance.now();
+  titleTaps = [...titleTaps.filter((t) => now - t < 3000), now];
+  if (titleTaps.length < 5) return;
+  titleTaps = [];
+  const w = window.prompt("Password");
+  if (w && !tryPassword(w.trim())) noteMenu("WRONG PASSWORD");
+}
+/** Start what's chosen in the menu, unless it's locked. */
+function chooseEntry() {
+  const lock = lockedBy(menuIndex);
+  if (lock) { sfx("menuMove", 0, 0.6); noteMenu(`LOCKED - CLEAR ${lock.name.replace(/^\d+\s+/, "").toUpperCase()} (${lock.group}) FIRST`); return; }
+  if (!entryShown(menuIndex)) return;
+  startLevel();
+}
+
 function renderMenu() {
   listEl.innerHTML = "";
   let group = "";
   LEVELS.forEach((l, i) => {
     if (l.group !== group) { group = l.group; const g = document.createElement("div"); g.className = "group"; g.textContent = group; listEl.appendChild(g); }
     const d = document.createElement("div");
-    d.className = "item" + (i === menuIndex ? " sel" : "");
+    const lock = lockedBy(i);
+    d.className = "item" + (i === menuIndex ? " sel" : "") + (lock ? " locked" : "");
     const b = best(l.id, skill);
-    d.innerHTML = `${l.name.toUpperCase()}<span style="float:right; color:#7ab; margin-left:30px">${b > 0 ? "BEST " + pts(b) : ""}</span>`;
-    d.onclick = () => { menuIndex = i; startLevel(); };
+    d.innerHTML = `${l.name.toUpperCase()}<span style="float:right; color:#7ab; margin-left:30px">${lock ? "LOCKED" : (isCleared(l.id) ? "CLEARED  " : "") + (b > 0 ? "BEST " + pts(b) : "")}</span>`;
+    d.onclick = () => { menuIndex = i; chooseEntry(); };
     d.onmouseenter = () => { if (menuIndex !== i) { menuIndex = i; renderMenu(); previewTheme(); } };
     listEl.appendChild(d);
     if (l.id.startsWith("daily")) listEl.appendChild(streakInfo());
   });
   // Extras: the hangar (loadout) and the gallery of enemies and the ship.
   const g = document.createElement("div"); g.className = "group"; g.textContent = "EXTRAS"; listEl.appendChild(g);
-  ["HANGAR: SHIP SET-UP", "GALLERY: ENEMIES & SHIP", "RADIO: MUSIC PLAYER", "CONCEPT LAB: 128 NEW IDEAS"].forEach((name, k) => {
+  EXTRAS.forEach((name, k) => {
+    if (!extraShown(k)) return;
     const idx = LEVELS.length + k;
     const d = document.createElement("div");
     d.className = "item" + (menuIndex === idx ? " sel" : "");
     d.textContent = name;
-    d.onclick = () => { menuIndex = idx; startLevel(); };
+    d.onclick = () => { menuIndex = idx; chooseEntry(); };
     d.onmouseenter = () => { if (menuIndex !== idx) { menuIndex = idx; renderMenu(); } };
     listEl.appendChild(d);
   });
@@ -290,6 +346,8 @@ function openMenu() {
   $("msg").style.right = "0";
   if (game) { scene.remove(game.root); game.dispose(); game = null; }
   menuEl.style.display = "flex";
+  if (!entryShown(menuIndex)) menuIndex = 1;
+  $("menunote").style.opacity = "0";
   for (const id of ["score", "lives", "coins", "hull", "weapons", "cdbar", "upgrades", "level", "dist", "bossbar"]) $(id).style.visibility = "hidden";
   renderMenu();
   previewId = "";
@@ -556,6 +614,11 @@ function updateHud() {
     newBest = game.score > b;
     if (newBest) setItem(bestKey(game.level.id, skill), String(game.score));
     if (game.done && game.level.id.startsWith("daily")) markDone(game.level.id);  // counts for the weekly streak
+    if (game.done && !isCleared(game.level.id)) {
+      setItem(clearedKey(game.level.id), "1");
+      const c = chain(), k = c.findIndex((l) => l.id === game!.level.id);
+      if (k >= 0 && c[k + 1]) game.message = `${c[k + 1].name.replace(/^\d+\s+/, "").toUpperCase()} UNLOCKED`, game.messageT = 4;
+    }
   }
   $("level").textContent = touch.enabled
     ? (game.tunnel ? `TUNNEL RUN   ${Math.round(game.tunnel.progress * 100)}%` : game.level.name.replace(/^\d+\s+/, "").toUpperCase())
@@ -616,11 +679,12 @@ function tick(dt: number) {
     world?.update(dt, 120);
   } else if (inMenu) {
     const n = LEVELS.length + 4;
-    if (input.hit("ArrowUp", "KeyW")) { menuIndex = (menuIndex + n - 1) % n; sfx("menuMove"); renderMenu(); previewTheme(); }
-    if (input.hit("ArrowDown", "KeyS")) { menuIndex = (menuIndex + 1) % n; sfx("menuMove"); renderMenu(); previewTheme(); }
+    const step = (d: number) => { do menuIndex = (menuIndex + n + d) % n; while (!entryShown(menuIndex)); sfx("menuMove"); renderMenu(); previewTheme(); };
+    if (input.hit("ArrowUp", "KeyW")) step(-1);
+    if (input.hit("ArrowDown", "KeyS")) step(1);
     if (input.hit("ArrowLeft", "KeyA")) { skill = Math.max(0, skill - 1); setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
     if (input.hit("ArrowRight", "KeyD")) { skill = Math.min(2, skill + 1); setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }
-    if (input.hit("Enter", "KeyJ", "NumpadEnter")) startLevel();
+    if (input.hit("Enter", "KeyJ", "NumpadEnter")) chooseEntry();
     if (input.hit("KeyB", "ActivateBonus")) { const b = activate(); if (b) { sfx("powerUp", 0, 0.8); renderMenu(); } }
     world?.update(dt, 120);
   } else if (game) {
