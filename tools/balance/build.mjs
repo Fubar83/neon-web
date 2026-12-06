@@ -6,7 +6,7 @@ import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 await build({
-  entryPoints: [path.join(here, "sim.ts")], bundle: true, platform: "node", format: "esm", outfile: path.join(here, "out", "sim.mjs"), logLevel: "warning",
+  entryPoints: [path.join(here, "sim.ts"), path.join(here, "bossfight.ts")], bundle: true, platform: "node", format: "esm", outdir: path.join(here, "out"), outExtension: { ".js": ".mjs" }, logLevel: "warning",
   plugins: [{ name: "raw", setup(b) {
     b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: path.resolve(a.resolveDir, a.path.replace(/\?raw$/, "")), namespace: "raw" }));
     b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));

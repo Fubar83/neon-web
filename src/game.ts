@@ -2162,7 +2162,7 @@ export class Game {
     if (def.twist) this.bossTwist(b, def, dt);
     if (def.zones?.length && !b.leaving && b.age > 3) {
       b.zoneT -= dt;
-      if (b.zoneT <= 0) { b.zoneT = (b.phase === 2 ? 4.2 : 6.5) * (1 - 0.12 * st); this.addZone(b, def.zones[b.rng.int(0, def.zones.length - 1)]); }
+      if (b.zoneT <= 0) { b.zoneT = (b.phase === 2 ? 4.2 : 6.5) * (1 - 0.12 * st) * (def.surround ? 2 : 1); this.addZone(b, def.zones[b.rng.int(0, def.zones.length - 1)]); }
     }
     if (b.kind !== "turtle" && b.kind !== "warden" && def.twist !== "bloom") { const h = b.attack?.kind === "hide" && b.attack.phase === "fire"; if (h !== b.hidden) { b.hidden = h; this.refreshShields(); } }
     if (b.attack?.kind === "pull" && b.attack.phase === "fire" && this.dead <= 0) {
@@ -2199,9 +2199,9 @@ export class Game {
       b.press -= dt;
       const em = this.emitters(b).filter((e) => e.y < HALF_H - 30 && Math.abs(e.x) < HALF_W - 30);  // only from parts you can see
       if (b.press <= 0 && em.length && this.dead <= 0) {
-        b.press = 0.75 * pace * (b.hidden ? 1.7 : 1);  // (a closed Bloom Eye fires less)
+        b.press = 0.75 * pace * (b.hidden ? 1.7 : 1) * (BOSS_DEFS[b.kind].surround ? 1.6 : 1);  // (a closed Bloom Eye fires less; a ring boss, all round you, less too)
         const e = em[Math.floor(b.age * 7) % em.length], dx = this.sx - e.x, dy = this.sy - e.y, l = Math.hypot(dx, dy) || 1;
-        this.fireShots({ x: e.x, y: e.y, r: e.r * 0.6 } as Enemy, dx / l, dy / l, (st >= 2 ? 3 : st === 1 ? 2 : 1) + (b.phase === 2 ? 1 : 0), 10, BOSS_DEFS[b.kind].surround ? 320 : 440, new THREE.Color(BOSS_DEFS[b.kind].color).multiplyScalar(2.2), 9);
+        this.fireShots({ x: e.x, y: e.y, r: e.r * 0.6 } as Enemy, dx / l, dy / l, Math.max(1, (st >= 2 ? 3 : st === 1 ? 2 : 1) + (b.phase === 2 ? 1 : 0) - (BOSS_DEFS[b.kind].surround ? 1 : 0)), 10, BOSS_DEFS[b.kind].surround ? 320 : 440, new THREE.Color(BOSS_DEFS[b.kind].color).multiplyScalar(2.2), 9);
       }
     }
     if (!b.attack) {
@@ -2887,9 +2887,10 @@ export class Game {
 
   /** A boss's minions: `n` of a kind from a spot on the boss (at most 10 minions out at once). */
   private minions(b: Boss, kind: EnemyKind, n: number, ox: number, oy: number) {
-    const out = this.enemies.filter((e) => e.dying <= 0 && e.group === -1).length;
-    for (let i = 0; i < n && out + i < 10; i++) {
-      const side = i % 2 ? 1 : -1, x = b.x + (ox + side * 40 * i) * b.scale, y = b.y + oy * b.scale;
+    const out = this.enemies.filter((e) => e.dying <= 0 && e.group === -1).length, ring = !!BOSS_DEFS[b.kind].surround, em = ring ? this.emitters(b) : [];
+    for (let i = 0; i < n && out + i < (ring ? 4 : 10); i++) {
+      const side = i % 2 ? 1 : -1, from = em[(i + b.attackIndex) % Math.max(1, em.length)];
+      const x = from ? from.x * 0.85 + b.x * 0.15 : b.x + (ox + side * 40 * i) * b.scale, y = from ? from.y * 0.85 + b.y * 0.15 : b.y + oy * b.scale;
       const e = this.spawn(kind, x, y, side, i * 2.1 + b.rng.range(0, 1), false, 6000 + this.waveIndex++ * 17);
       e.vx = side * 160; e.vy = -140;
       if (kind === "squid") e.tx = 0.2;  // its first jet
@@ -2912,7 +2913,8 @@ export class Game {
         break;
       }
       case "sweep": {
-        for (const e of b.kind.startsWith("cb") ? em.slice(0, 2) : em) { const a = Math.atan2(this.sy - e.y, this.sx - e.x); this.addBeam(e.x, e.y, a, 1500, 22, true, ATTACKS.sweep.warn + ATTACKS.sweep.time, e); }
+        // (A ring boss, all round you in a small pen, sweeps with one beam: two crossing the pen leave nowhere to go.)
+        for (const e of b.kind.startsWith("cb") ? em.slice(0, BOSS_DEFS[b.kind].surround ? 1 : 2) : em) { const a = Math.atan2(this.sy - e.y, this.sx - e.x); this.addBeam(e.x, e.y, a, 1500, 22, true, ATTACKS.sweep.warn + ATTACKS.sweep.time, e); }
         break;
       }
       case "charge": sfx("warning", 0, 0.5, 1.4); break;
@@ -3091,10 +3093,14 @@ export class Game {
       case "hide": if (cb && every(0.55)) for (const p of b.parts.filter((q) => q.alive)) { if (b.rng.chance(0.6)) continue; const x = b.x + p.ox, y = b.y + p.oy, [ax, ay] = aimAt({ x, y }); shot(x, y, ax * sp(400), ay * sp(400), 9, C(2, 2, 2.4)); } break;
       case "gust": if (cb && every(0.3)) { const x = -b.wind * (HALF_W - 10), y = clamp(this.sy + b.rng.range(-200, 200), -HALF_H + 50, HALF_H - 50); shot(x, y, b.wind * sp(380), b.rng.range(-40, 40), 9, C(1.4, 2.4, 2)); } break;
       case "coil":
-        // A ring closes in on where you are, with one gap to break out through.
-        if (every(1.3)) {
-          const cx = this.sx, cy = this.sy, gap = b.rng.range(0, Math.PI * 2);
-          for (let i = 3; i < 26; i++) { const a = gap + (i / 26) * Math.PI * 2; shot(cx + Math.cos(a) * 330, cy + Math.sin(a) * 330, -Math.cos(a) * 125, -Math.sin(a) * 125, 10, C(0.4, 2, 2.4), { life: 2.6 }); }
+        // A ring closes in on where you are, with one wide gap to break out through. Two rings, 1.5 s apart
+        // (not sped up with the boss); the gap faces open space (towards the middle of a ring boss's pen,
+        // never into its wall); the rings fade when the attack ends, so they can't trap you in the next one.
+        if (at.n < 2 && elapsed >= at.n * 1.5) {
+          at.n++;
+          const cx = this.sx, cy = this.sy, open = BOSS_DEFS[b.kind].surround ? { x: b.x, y: b.y } : { x: 0, y: 0 };
+          const gap = Math.hypot(open.x - cx, open.y - cy) > 60 ? Math.atan2(open.y - cy, open.x - cx) + b.rng.range(-0.35, 0.35) : b.rng.range(0, Math.PI * 2);
+          for (let i = 3; i < 24; i++) { const a = gap + (i / 26) * Math.PI * 2; shot(cx + Math.cos(a) * 330, cy + Math.sin(a) * 330, -Math.cos(a) * 125, -Math.sin(a) * 125, 10, C(0.4, 2, 2.4), { life: Math.min(2.6, at.t + 0.2) }); }
           sfx("warning", cx / HALF_W, 0.3, 1.8);
         }
         break;
@@ -3285,7 +3291,8 @@ export class Game {
         beam.x = b.x + beam.ox; beam.y = b.y + beam.oy;
         const want = Math.atan2(this.sy - beam.y, this.sx - beam.x);
         let d = want - beam.ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-        if (!beam.warn) beam.ang += clamp(d, -0.42 * dt, 0.42 * dt);  // the guide line holds still: move off it
+        const turn = b && BOSS_DEFS[b.kind].surround ? 0.32 : 0.42;  // (slower round a ring boss pen)
+        if (!beam.warn) beam.ang += clamp(d, -turn * dt, turn * dt);  // the guide line holds still: move off it
       }
       beam.obj.position.set(beam.x, beam.y, 3);
       beam.obj.rotation.z = beam.ang - Math.PI / 2;
