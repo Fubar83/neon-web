@@ -115,7 +115,7 @@ export function shopRows(g: Game): PanelRow[] {
   const rows: PanelRow[] = [];
   for (const p of ["pulse", "laser", "chain"] as PrimaryKind[]) {
     const owned = g.owned.has(p), on = g.primaries.includes(p), price = cost(g, PRIMARY_INFO[p].price);
-    rows.push({ title: `PRIMARY · ${WEAPONS[p].name}${on ? "  (on)" : ""}`, items: [{
+    rows.push({ group: "WEAPONS", title: `PRIMARY · ${WEAPONS[p].name}${on ? "  (on)" : ""}`, items: [{
       name: WEAPONS[p].name, desc: PRIMARY_INFO[p].desc + (owned ? "  Pick to switch it on or off (up to 2 primaries on; with two, each does 70% damage)." : `  ${coins(price)}.`),
       tag: head(owned, on, price), selected: on, off: !owned && g.coins < price,
       pick: () => { if (!owned) { if (!pay(g, price)) return false; g.owned.add(p); } return toggle(g.primaries, p, 2, 1); },
@@ -123,7 +123,7 @@ export function shopRows(g: Game): PanelRow[] {
   }
   for (const s of ["lava", "shock"] as SecondaryKind[]) {
     const owned = g.owned.has(s), on = g.secondary === s, price = cost(g, SECONDARY_INFO[s].price);
-    rows.push({ title: `SECONDARY · ${WEAPONS[s].name}${on ? "  (on)" : ""}`, items: [{
+    rows.push({ group: "WEAPONS", title: `SECONDARY · ${WEAPONS[s].name}${on ? "  (on)" : ""}`, items: [{
       name: WEAPONS[s].name, desc: SECONDARY_INFO[s].desc + (owned ? "  Pick to make it your secondary." : `  ${coins(price)}.`),
       tag: head(owned, on, price), selected: on, off: !owned && g.coins < price,
       pick: () => { if (!owned) { if (!pay(g, price)) return false; g.owned.add(s); } g.secondary = s; g.secCool = 0; return true; },
@@ -131,13 +131,13 @@ export function shopRows(g: Game): PanelRow[] {
   }
   for (const a of ["missiles", "regen", "wingman", "repair"] as AddonKind[]) {
     const owned = g.owned.has(a), on = g.addons.includes(a), price = cost(g, ADDONS[a].price);
-    rows.push({ title: `ADD-ON · ${ADDONS[a].name}${on ? "  (on)" : ""}`, items: [{
+    rows.push({ group: "ADD-ONS", title: `ADD-ON · ${ADDONS[a].name}${on ? "  (on)" : ""}`, items: [{
       name: ADDONS[a].name, desc: ADDONS[a].desc + (owned ? "  Pick to switch it on or off (up to 2 add-ons on)." : `  ${coins(price)}.`),
       tag: head(owned, on, price), selected: on, off: !owned && g.coins < price,
       pick: () => { if (!owned) { if (!pay(g, price)) return false; g.owned.add(a); } return toggle(g.addons, a, 2, 0); },
     }, ...modItems(g, a)] });
   }
-  rows.push({ title: "SHIP", items: SHIP.map((u) => {
+  rows.push({ group: "SHIP", title: "SHIP UPGRADES", items: SHIP.map((u) => {
     const n = g.bought[u.id] ?? 0, price = cost(g, u.price(n)), maxed = n >= u.max || (u.can && !u.can(g));
     return {
       name: u.name, desc: u.desc + (maxed ? "  Not available now." : `  ${coins(price)}.`) + (n ? `  Bought ${n}x.` : ""),

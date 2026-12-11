@@ -100,7 +100,7 @@ const shop = new Panel($("hangar"), () => ({
   title: "PAUSED - SHOP", right: "COINS " + (game?.coins ?? 0).toLocaleString("en-US"),
   rows: game ? shopRows(game) : [],
   note: "Bought for this run only. Coins drop from destroyed enemies; fly close to collect them.",
-  help: `<span class="tapk" data-key="KeyP">RESUME</span> <span class="tapk" data-key="LeaveRun">LEAVE RUN</span> <span class="tapk" data-fs>FULL SCREEN</span> &nbsp; ARROWS move &nbsp; ENTER / SPACE buy &nbsp; P or ESC resume (or tap the game)`,
+  help: `<span class="tapk" data-key="KeyP">RESUME</span> <span class="tapk" data-key="LeaveRun">LEAVE RUN</span> <span class="tapk" data-fs>FULL SCREEN</span> &nbsp; ARROWS move &nbsp; ENTER / SPACE buy &nbsp; 1-3 or Q / E switch tab &nbsp; P or ESC resume (or tap the game)`,
 }));
 // --- Radio: every music style, a few songs each, and how hard it plays ---
 const RADIO: { style: MusicStyle; name: string; from: string; seed: number }[] = [
@@ -227,6 +227,8 @@ function tryPassword(word: string) {
 }
 let typed = "";
 window.addEventListener("keydown", (e) => { if (!inMenu || e.key.length !== 1 || !/[a-z]/i.test(e.key)) return; typed = (typed + e.key.toUpperCase()).slice(-PASSWORD_LEN); if (tryPassword(typed)) typed = ""; });
+/** "X UNLOCKED", shown on the menu after the run. */
+let unlockNews = "";
 let titleTaps: number[] = [];
 $("title").addEventListener("click", titleTapped);
 function titleTapped() {
@@ -245,39 +247,72 @@ function chooseEntry() {
   startLevel();
 }
 
+// --- The menu: four tabs, each a grid of cards ---
+/** The menu's tabs, and which entries (level index, or LEVELS.length + k for the extras) each one holds. */
+const CATS: { name: string; has: (i: number) => boolean }[] = [
+  { name: "NEON THEMES", has: (i) => LEVELS[i]?.group === "NEON THEMES" },
+  { name: "BOSS WORLDS", has: (i) => LEVELS[i]?.group === "BOSS WORLDS" },
+  { name: "KIDS & DAILY", has: (i) => i < LEVELS.length && LEVELS[i].group !== "NEON THEMES" && LEVELS[i].group !== "BOSS WORLDS" },
+  { name: "EXTRAS", has: (i) => i >= LEVELS.length },
+];
+const catOf = (i: number) => Math.max(0, CATS.findIndex((c) => c.has(i)));
+const entriesOf = (c: number) => Array.from({ length: LEVELS.length + EXTRAS.length }, (_, i) => i).filter((i) => CATS[c].has(i) && entryShown(i));
+/** Open a tab: on the first level still to clear there (else its first entry). */
+function openCat(c: number) {
+  const list = entriesOf(c);
+  if (!list.length) return;
+  menuIndex = list.find((i) => i < LEVELS.length && !lockedBy(i) && !isCleared(LEVELS[i].id)) ?? list[0];
+  sfx("menuMove"); renderMenu(); previewTheme();
+}
+/** Just move the highlight (no rebuild, so a click is never lost under the pointer). */
+function markSel() { listEl.querySelectorAll<HTMLElement>(".item").forEach((el) => el.classList.toggle("sel", Number(el.dataset.i) === menuIndex)); }
+
 function renderMenu() {
+  const cat = catOf(menuIndex), list = entriesOf(cat);
+  // Tabs (only the ones with something in them).
+  const tabs = $("tabs");
+  tabs.innerHTML = "";
+  CATS.forEach((c, k) => {
+    if (!entriesOf(k).length) return;
+    const t = document.createElement("div");
+    t.className = "tab" + (k === cat ? " sel" : "");
+    t.innerHTML = `<span class="tnum">${k + 1}</span>${c.name}`;
+    t.onclick = () => { if (k !== catOf(menuIndex)) openCat(k); };
+    tabs.appendChild(t);
+  });
+  // Cards: a grid filled down each column, so up / down go down the list.
   listEl.innerHTML = "";
-  let group = "";
-  LEVELS.forEach((l, i) => {
-    if (l.group !== group) { group = l.group; const g = document.createElement("div"); g.className = "group"; g.textContent = group; listEl.appendChild(g); }
+  const w = menuEl.clientWidth || window.innerWidth, cols = cat === 1 ? (w < 760 ? 2 : 3) : cat === 0 ? 2 : 1;
+  listEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  listEl.style.gridTemplateRows = `repeat(${Math.ceil(list.length / cols)}, auto)`;
+  for (const i of list) {
     const d = document.createElement("div");
-    const lock = lockedBy(i);
-    d.className = "item" + (i === menuIndex ? " sel" : "") + (lock ? " locked" : "");
-    const b = best(l.id, skill);
-    d.innerHTML = `${l.name.toUpperCase()}<span style="float:right; color:#7ab; margin-left:30px">${lock ? "LOCKED" : (isCleared(l.id) ? "CLEARED  " : "") + (b > 0 ? "BEST " + pts(b) : "")}</span>`;
-    d.onclick = () => { menuIndex = i; chooseEntry(); };
-    d.onmouseenter = () => { if (menuIndex !== i) { menuIndex = i; renderMenu(); previewTheme(); } };
+    d.dataset.i = String(i);
+    if (i < LEVELS.length) {
+      const l = LEVELS[i], lock = lockedBy(i), b = best(l.id, skill);
+      d.className = "item" + (i === menuIndex ? " sel" : "") + (lock ? " locked" : isCleared(l.id) ? " cleared" : "");
+      const status = lock ? "LOCKED" : [isCleared(l.id) ? "CLEARED" : "", b > 0 ? "BEST " + pts(b) : ""].filter(Boolean).join(" · ");
+      d.innerHTML = `<div class="iname">${l.name.toUpperCase()}</div><div class="istat">${status || "&nbsp;"}</div>`;
+    } else {
+      d.className = "item" + (i === menuIndex ? " sel" : "");
+      const [name, what] = EXTRAS[i - LEVELS.length].split(": ");
+      d.innerHTML = `<div class="iname">${name}</div><div class="istat">${what}</div>`;
+    }
+    d.onclick = () => { menuIndex = i; markSel(); chooseEntry(); };
+    d.onmouseenter = () => { if (menuIndex !== i) { menuIndex = i; markSel(); previewTheme(); } };
     listEl.appendChild(d);
-    if (l.id.startsWith("daily")) listEl.appendChild(streakInfo());
-  });
-  // Extras: the hangar (loadout) and the gallery of enemies and the ship.
-  const g = document.createElement("div"); g.className = "group"; g.textContent = "EXTRAS"; listEl.appendChild(g);
-  EXTRAS.forEach((name, k) => {
-    if (!extraShown(k)) return;
-    const idx = LEVELS.length + k;
-    const d = document.createElement("div");
-    d.className = "item" + (menuIndex === idx ? " sel" : "");
-    d.textContent = name;
-    d.onclick = () => { menuIndex = idx; chooseEntry(); };
-    d.onmouseenter = () => { if (menuIndex !== idx) { menuIndex = idx; renderMenu(); } };
-    listEl.appendChild(d);
-  });
+  }
+  if (cat === 2 && LEVELS.some((l) => l.id.startsWith("daily"))) { const s2 = streakInfo(); s2.style.gridColumn = "1 / -1"; listEl.style.gridTemplateRows = ""; listEl.appendChild(s2); }
+  listEl.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
   const names = ["EASY", "NORMAL", "HARD"], colors = ["#5f8", "#ffd860", "#f54"];
   const desc = ["about 7 min - 5 lives - weaker enemies, less damage, short boss fights", "about 10 min - 3 lives - the intended challenge", "about 13 min - 2 lives - tougher enemies, more damage, longer tunnels and boss fights"];
   $("skill").innerHTML = `<span class="tapk" data-key="ArrowLeft">&lt;</span>&nbsp;&nbsp; ${names[skill]} &nbsp;&nbsp;<span class="tapk" data-key="ArrowRight">&gt;</span>`;
   ($("skill") as HTMLElement).style.color = colors[skill];
   $("skilldesc").textContent = desc[skill];
 }
+
+// (The number of columns follows the screen size.)
+window.addEventListener("resize", () => { if (inMenu) renderMenu(); });
 
 // Best score per level and difficulty (the run is the same for everyone, so these compare).
 const bestKey = (id: string, s: number) => `neon.bestscore.${id}.${s}`;
@@ -348,6 +383,7 @@ function openMenu() {
   menuEl.style.display = "flex";
   if (!entryShown(menuIndex)) menuIndex = 1;
   $("menunote").style.opacity = "0";
+  if (unlockNews) { noteMenu(unlockNews); unlockNews = ""; }
   for (const id of ["score", "lives", "coins", "hull", "weapons", "cdbar", "upgrades", "level", "dist", "bossbar"]) $(id).style.visibility = "hidden";
   renderMenu();
   previewId = "";
@@ -463,6 +499,9 @@ function hangarKeys() {
   if (input.hit("ArrowLeft", "KeyA")) p.move(0, -1);
   if (input.hit("ArrowRight", "KeyD")) p.move(0, 1);
   if (input.hit("Enter", "NumpadEnter", "Space")) { if (p.pick()) sfx("menuMove"); else sfx("hurt", 0, 0.3); }
+  if (input.hit("KeyE", "PageDown") && p.tab(null, 1)) sfx("menuMove");
+  if (input.hit("KeyQ", "PageUp") && p.tab(null, -1)) sfx("menuMove");
+  for (let k = 0; k < 4; k++) if (input.hit(`Digit${k + 1}`, `Numpad${k + 1}`) && p.tab(k)) sfx("menuMove");
 }
 
 // --- Concept lab: the 128 concept prototypes, shown like the gallery ---
@@ -617,17 +656,16 @@ function updateHud() {
     if (game.done && !isCleared(game.level.id)) {
       setItem(clearedKey(game.level.id), "1");
       const c = chain(), k = c.findIndex((l) => l.id === game!.level.id);
-      if (k >= 0 && c[k + 1]) game.message = `${c[k + 1].name.replace(/^\d+\s+/, "").toUpperCase()} UNLOCKED`, game.messageT = 4;
+      if (k >= 0 && c[k + 1]) unlockNews = `${c[k + 1].name.replace(/^\d+\s+/, "").toUpperCase()} UNLOCKED`;
     }
   }
   $("level").textContent = touch.enabled
     ? (game.tunnel ? `TUNNEL RUN   ${Math.round(game.tunnel.progress * 100)}%` : game.level.name.replace(/^\d+\s+/, "").toUpperCase())
     : game.tunnel
-    ? `TUNNEL RUN   ${Math.round(game.tunnel.speed * 0.036)} km/h   ${Math.round(game.tunnel.progress * 100)}%   (LEFT / RIGHT steer)`
-    : `${game.level.name.replace(/^\d+\s+/, "").toUpperCase()}   ${["EASY", "NORMAL", "HARD"][skill]}   (auto-fire, hold J: super shot, SPACE secondary, SHIFT precise, P shop, F full screen, ESC menu, M music, H hit boxes)`;
-  const msg = game.messageT > 0 ? game.message : "";
-  if (msg !== shownMsg) { shownMsg = msg; $("msg").textContent = msg; }
-  ($("msg") as HTMLElement).style.opacity = game.messageT > 0 ? "1" : "0";
+    ? `TUNNEL RUN   ${Math.round(game.tunnel.speed * 0.036)} km/h   ${Math.round(game.tunnel.progress * 100)}%`
+    : `${game.level.name.replace(/^\d+\s+/, "").toUpperCase()}   ${["EASY", "NORMAL", "HARD"][skill]}`;
+  // (No messages over the play area: the play area is kept clear.)
+  ($("msg") as HTMLElement).style.opacity = "0";
 }
 
 // --- Loop ---
@@ -678,8 +716,11 @@ function tick(dt: number) {
     hangarKeys();
     world?.update(dt, 120);
   } else if (inMenu) {
-    const n = LEVELS.length + 4;
-    const step = (d: number) => { do menuIndex = (menuIndex + n + d) % n; while (!entryShown(menuIndex)); sfx("menuMove"); renderMenu(); previewTheme(); };
+    const step = (d: number) => { const list = entriesOf(catOf(menuIndex)), k = list.indexOf(menuIndex); menuIndex = list[(k + d + list.length) % list.length] ?? menuIndex; sfx("menuMove"); markSel(); listEl.querySelector(".sel")?.scrollIntoView({ block: "nearest" }); previewTheme(); };
+    const shown = CATS.map((_, k) => k).filter((k) => entriesOf(k).length), ci = shown.indexOf(catOf(menuIndex));
+    if (input.hit("Tab", "PageDown", "MenuNextTab")) openCat(shown[(ci + 1) % shown.length]);
+    if (input.hit("PageUp")) openCat(shown[(ci - 1 + shown.length) % shown.length]);
+    for (let k = 0; k < 4; k++) if (input.hit(`Digit${k + 1}`, `Numpad${k + 1}`) && shown.includes(k) && k !== ci) openCat(k);
     if (input.hit("ArrowUp", "KeyW")) step(-1);
     if (input.hit("ArrowDown", "KeyS")) step(1);
     if (input.hit("ArrowLeft", "KeyA")) { skill = Math.max(0, skill - 1); setItem("neon.skill", String(skill)); sfx("menuMove"); renderMenu(); }

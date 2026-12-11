@@ -56,11 +56,22 @@
       #menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; background: rgba(0,0,0,0.55); }
       #menu h1 { font-size: 64px; letter-spacing: 0.5em; margin: 0 0 6px 0.5em; color: #ff4fd0; text-shadow: 0 0 20px #f0c; font-weight: 300; }
       #menu .sub { color: #5ef; letter-spacing: 0.2em; margin-bottom: 18px; }
-      #list { min-width: 420px; background: rgba(5,5,15,0.85); border-top: 2px solid #3aa; border-bottom: 2px solid #3aa; padding: 8px 0; }
-      .item { padding: 6px 24px; color: #9ab; cursor: pointer; letter-spacing: 0.08em; }
-      .item.sel { background: rgba(30,150,200,0.35); color: #fff; box-shadow: inset 4px 0 #5ef; }
-      .item.locked { color: #4a5566; }
-      .item.locked.sel { color: #8592a6; background: rgba(60,70,90,0.35); box-shadow: inset 4px 0 #556; }
+      #tabs { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+      .tab { padding: 10px 18px; min-height: 22px; color: #8ab; background: rgba(5,5,15,0.85); border: 1px solid #245; border-bottom: none; border-radius: 8px 8px 0 0; cursor: pointer; letter-spacing: 0.12em; font-size: 14px; user-select: none; }
+      .tab:hover { color: #fff; border-color: #3aa; }
+      .tab.sel { color: #fff; background: rgba(20,90,130,0.9); border-color: #5ef; box-shadow: 0 0 12px rgba(80,230,255,0.35); }
+      .tab .tnum { color: #567; font-size: 11px; margin-right: 8px; }
+      .tab.sel .tnum { color: #9ef; }
+      #list { display: grid; grid-auto-flow: column; gap: 6px; width: min(900px, 96%); box-sizing: border-box; background: rgba(5,5,15,0.85); border-top: 2px solid #3aa; border-bottom: 2px solid #3aa; padding: 10px; }
+      .item { padding: 9px 14px; min-height: 48px; display: flex; flex-direction: column; justify-content: center; box-sizing: border-box; color: #9ab; cursor: pointer; letter-spacing: 0.08em; border: 1px solid #1d3040; border-radius: 6px; background: rgba(10,20,35,0.6); user-select: none; }
+      .item .iname { font-size: 15px; }
+      .item .istat { font-size: 11px; color: #6a8; margin-top: 3px; letter-spacing: 0.06em; }
+      .item:hover { border-color: #3aa; }
+      .item.sel { background: rgba(30,150,200,0.35); color: #fff; border-color: #5ef; box-shadow: inset 4px 0 #5ef; }
+      .item.cleared .istat { color: #5f8; }
+      .item.locked { color: #4a5566; cursor: not-allowed; }
+      .item.locked .istat { color: #4a5566; }
+      .item.locked.sel { color: #8592a6; background: rgba(60,70,90,0.35); border-color: #556; box-shadow: inset 4px 0 #556; }
       #menunote { min-height: 18px; color: #ffd860; font-size: 13px; letter-spacing: 0.08em; transition: opacity 0.6s; opacity: 0; margin: 4px 0; }
       .group { padding: 8px 18px 2px; color: #f6c; font-size: 12px; letter-spacing: 0.15em; }
       .dinfo { padding: 4px 24px 8px; color: #8ab; font-size: 12px; letter-spacing: 0.05em; }
@@ -77,14 +88,20 @@
       .dinfo .dact { color: #062; background: #ffd860; border-color: #ffd860; font-weight: 600; box-shadow: 0 0 8px rgba(255,216,96,0.6); }
       #skill { margin-top: 14px; font-size: 22px; color: #ffd860; }
       #skilldesc { color: #8ab; font-size: 13px; margin-top: 4px; }
-      #hangar { overflow-anchor: none; position: absolute; z-index: 5; right: 0; top: 0; bottom: 0; width: 38%; box-sizing: border-box; padding: 18px 22px; background: rgba(4,6,16,0.97); border-left: 2px solid #3aa; font-size: 13px; color: #bcd; overflow-y: auto; }
-      .hrow { margin: 12px 0 4px; }
-      .htitle { color: #7ab; font-size: 11px; letter-spacing: 0.12em; margin-bottom: 5px; }
-      .hchip { display: inline-block; padding: 3px 9px; margin: 0 5px 5px 0; border: 1px solid #2a3a4a; border-radius: 3px; font-size: 12px; cursor: pointer; color: #9ab; letter-spacing: 0.05em; }
-      .hchip.sel { color: #fff; border-color: #5ef; box-shadow: 0 0 10px rgba(80,230,255,0.5) inset; }
-      .hchip.off { opacity: 0.38; }
-      .hchip.cur { outline: 2px solid #ffd860; outline-offset: 1px; }
-      .hchip small { color: #c97; font-size: 10px; }
+      #hangar { overflow-anchor: none; position: absolute; z-index: 5; right: 0; top: 0; bottom: 0; width: min(600px, 48%); box-sizing: border-box; padding: 18px 22px; background: rgba(4,6,16,0.97); border-left: 2px solid #3aa; font-size: 13px; color: #bcd; overflow-y: auto; }
+      .hrow { margin: 14px 0 4px; }
+      .htitle { color: #7ab; font-size: 11px; letter-spacing: 0.12em; margin-bottom: 6px; }
+      .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px; }
+      .hcard { min-height: 44px; box-sizing: border-box; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; gap: 3px; border: 1px solid #2a3a4a; border-radius: 6px; background: rgba(18,28,44,0.7); cursor: pointer; user-select: none; }
+      .hcard:hover { background: rgba(34,56,80,0.85); border-color: #3aa; }
+      .hcard .hn { color: #cde; font-size: 12.5px; letter-spacing: 0.05em; }
+      .hcard .ht { color: #c97; font-size: 10.5px; }
+      .hcard.sel { border-color: #5ef; box-shadow: 0 0 10px rgba(80,230,255,0.45) inset; }
+      .hcard.sel .hn { color: #fff; }
+      .hcard.off { opacity: 0.4; }
+      .hcard.cur { outline: 2px solid #ffd860; outline-offset: 1px; }
+      .ptabs { display: flex; gap: 5px; margin-top: 10px; flex-wrap: wrap; border-bottom: 1px solid #245; }
+      .ptabs .tab { padding: 8px 14px; font-size: 12px; }
       .hsw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
       .hhead { position: sticky; top: -18px; margin: -18px -22px 6px; padding: 18px 22px 8px; background: rgba(4,6,16,1); z-index: 2; border-bottom: 1px solid #1a2a3a; }
       .hdesc { margin-top: 8px; color: #dde; min-height: 2.9em; line-height: 1.45; font-size: 12px; }
@@ -144,16 +161,24 @@
         #menu { justify-content: flex-start; overflow-y: auto; padding: 8px 0; }
         #menu h1 { font-size: 30px; margin-bottom: 0; }
         #menu .sub { margin-bottom: 6px; font-size: 12px; }
-        #list { min-width: 320px; padding: 2px 0; }
-        .item { padding: 5px 18px; font-size: 13px; }
+        #list { padding: 6px; max-height: none; }
+        #tabs { margin-top: 6px; }
+        .tab { padding: 8px 12px; font-size: 12px; }
+        .item { padding: 5px 10px; min-height: 40px; }
+        .item .iname { font-size: 13px; }
         .group { padding: 4px 14px 0; font-size: 10px; }
         #skill { margin-top: 8px; font-size: 18px; }
         #skilldesc { font-size: 11px; }
         #help { display: none; }
-        #gallery, #hangar { width: 46%; padding: 10px 12px; font-size: 12px; }
+        #gallery { width: 46%; padding: 10px 12px; font-size: 12px; }
+        #hangar { width: 58%; padding: 10px 12px; font-size: 12px; }
+        #hangar .hdesc { min-height: 0; margin-top: 6px; font-size: 11px; }
+        .ptabs { flex-wrap: nowrap; margin-top: 6px; }
         .hhead { top: -10px; margin: -10px -12px 6px; padding: 10px 12px 6px; }
         #gname { font-size: 18px; }
-        .hchip { font-size: 11px; padding: 4px 7px; }
+        .hcard { min-height: 40px; padding: 5px 8px; }
+        .hgrid { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }
+        .ptabs .tab { padding: 6px 9px; font-size: 10.5px; white-space: nowrap; }
         .gtab { font-size: 10px; }
         #gabil { margin: 8px 0; }
         .ghelp { position: static; margin-top: 10px; }
@@ -169,7 +194,7 @@
         #msg { font-size: 18px; }
       }
       body.touch .tapk { padding: 6px 14px; margin: 3px; }
-      #help { margin-top: 18px; color: #789; font-size: 12px; letter-spacing: 0.05em; }
+      #help { max-width: min(900px, 96%); text-align: center; line-height: 1.6; margin-top: 18px; color: #789; font-size: 12px; letter-spacing: 0.05em; }
     </style>
   </head>
   <body>
@@ -220,13 +245,13 @@
       <div id="hangar" style="display:none"></div>
       <div id="menu">
         <h1 id="title">NEON</h1>
-        <div class="sub">SELECT A LEVEL</div>
         <div id="menunote"></div>
-        <div id="list"></div>
         <div id="skill"></div>
         <div id="skilldesc"></div>
+        <div id="tabs"></div>
+        <div id="list"></div>
         <div id="fsrow"><span class="tapk" data-fs>FULL SCREEN</span><div id="fshint"></div></div>
-        <div id="help">UP / DOWN choose &nbsp; LEFT / RIGHT difficulty &nbsp; ENTER start &nbsp;&nbsp; in game: WASD / arrows move (fires by itself at enemies), SPACE secondary, SHIFT precise, P pause &amp; shop, F full screen, M music, ESC menu</div>
+        <div id="help">UP / DOWN choose &nbsp; TAB or 1-4 switch tab &nbsp; LEFT / RIGHT difficulty &nbsp; ENTER start &nbsp;&nbsp; in game: WASD / arrows move (fires by itself at enemies), SPACE secondary, SHIFT precise, P pause &amp; shop, F full screen, M music, ESC menu</div>
       </div>
     </div></div>
     <script type="module" src="/src/main.ts"></script>
